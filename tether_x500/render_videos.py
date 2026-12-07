@@ -114,7 +114,6 @@ refm, = ax.plot([0], [0], [0], "o", ms=5, mfc="none", mec="#1f6fd1", mew=1.5, zo
 refl, = ax.plot([0], [0], [0], "--", color="#1f6fd1", lw=1.0, zorder=4)
 trail, = ax.plot([0], [0], [0], color="0.45", lw=1.0, zorder=4)
 basetr, = ax.plot([0], [0], [0], color="k", lw=1.0, alpha=0.6, zorder=4)
-shadow, = ax.plot([0], [0], [0], color="0.2", lw=1.0, alpha=0.35, zorder=1)
 surf = [None]
 ax.computed_zorder = False
 if CAM == "fixed":
@@ -182,8 +181,6 @@ def common(k):
     trail.set_data_3d(com[j0:k + 1, 0], com[j0:k + 1, 1], com[j0:k + 1, 2])
     basetr.set_data_3d(base[j0:k + 1, 0], base[j0:k + 1, 1], base[j0:k + 1, 2])
     refl.set_data_3d(ref[j0:k + 1, 0], ref[j0:k + 1, 1], ref[j0:k + 1, 2])
-    gz = np.asarray(terrain(pts[:, 1], pts[:, 0]))
-    shadow.set_data_3d(pts[:, 0], pts[:, 1], gz)
     for cc in cursors:
         cc.set_xdata([t[k], t[k]])
     ttext.set_text(f"t = {t[k]:5.2f} s   base {d['peak_base'][k]:7.1f} N   drone {d['peak_drone'][k]:7.1f} N"
