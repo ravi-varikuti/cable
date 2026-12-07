@@ -1,3 +1,4 @@
 results_tether/*.npz
 __pycache__/
 logs/
+videos/

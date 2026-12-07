@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tethered X500 run videos</title>
+<meta name="claude:search" content="Video viewer for eight simulations of a tethered quadcopter flying over a ground vehicle on rough terrain: four paths, each with and without cable damping. Pick a path and run, play the 3D animation with the cable coloured by tension, compare both runs side by side in sync, and jump to the load events. Looks like a newspaper graphics page with a video player, run selector and key figures.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a technical results viewer for an engineer checking simulations
+   IDEA a newspaper graphics desk page: finding as title, the footage as the picture, figures ruled beneath
+   PICTURE the run video itself, large, with a synced second video in compare mode
+   COLOUR pale pink ground, ink, teal for damped, claret for undamped
+   TYPE Libre Franklin 800 + Libre Franklin
+   LAYOUT title and selector across the top, video full width, figures row, notes and table below; phone stacks */
+:root{color-scheme:light dark;--bg:light-dark(#ffe3dc,#1c1512);--ink:light-dark(#1a1817,#f3e9e4);--mute:light-dark(#5d5450,#b9aca6);--rule:light-dark(#1a1817,#f3e9e4);--line:light-dark(#e9c3b8,#3a2c27);--panel:light-dark(#fff4f0,#261c18);--d:#0d7680;--u:#990f3d}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Libre Franklin",Arial,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:800;font-size:clamp(28px,4vw,44px);line-height:1.05;letter-spacing:-.02em;margin:0 0 10px;text-wrap:balance}
+.lede{max-width:70ch;margin:0;color:var(--mute)}
+.top{border-top:4px solid var(--rule);padding-top:14px}
+.ctrl{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:18px 0 12px}
+.seg{display:flex;flex-wrap:wrap;border:1.5px solid var(--ink);border-radius:6px;overflow:hidden}
+.seg button{font:600 15px "Libre Franklin",Arial,sans-serif;background:transparent;color:var(--ink);border:0;border-right:1.5px solid var(--ink);padding:10px 14px;min-height:44px;cursor:pointer}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.seg button:focus-visible,.chk input:focus-visible,.jump button:focus-visible{outline:3px solid var(--d);outline-offset:2px}
+.seg .d[aria-pressed=true]{background:var(--d);color:#fff}
+.seg .u[aria-pressed=true]{background:var(--u);color:#fff}
+.chk{display:flex;align-items:center;gap:8px;font-weight:600;min-height:44px;cursor:pointer}
+.chk input{width:20px;height:20px;accent-color:var(--ink)}
+.vids{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.vids.two{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.vbox{background:#fff;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.vbox video{display:block;width:100%;aspect-ratio:16/9;background:#fff}
+.vcap{display:flex;justify-content:space-between;gap:8px;padding:6px 10px;font-size:14px;font-weight:600;color:#1a1817;background:#fff;border-top:1px solid #eee}
+.vcap i{font-style:normal;color:#5d5450;font-weight:400}
+.tag{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:0}
+.jump{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0 0}
+.jump span{font-weight:600;margin-right:4px}
+.jump button{font:600 14px "Libre Franklin",Arial,sans-serif;border:1.5px solid var(--ink);background:var(--panel);color:var(--ink);border-radius:20px;padding:8px 14px;min-height:40px;cursor:pointer}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:0;border-top:2px solid var(--rule);margin-top:22px}
+.fig1{padding:12px 14px 10px 0;border-bottom:1px solid var(--line)}
+.fig1 b{display:block;font-weight:800;font-size:clamp(24px,3vw,34px);line-height:1.1;white-space:nowrap;font-variant-numeric:tabular-nums}
+.fig1 small{display:block;font-size:13px;color:var(--mute)}
+.cols{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(20px,4vw,48px)}
+h2{font-weight:800;font-size:22px;line-height:1.15;margin:0 0 8px;letter-spacing:-.01em}
+.note p{margin:0 0 10px;max-width:68ch}
+ul.key{margin:0;padding-left:18px}ul.key li{margin-bottom:4px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}
+thead th{border-bottom:2px solid var(--rule);font-weight:600;font-size:13px;color:var(--mute)}
+tbody tr{cursor:pointer}
+tbody tr.on{background:var(--panel)}
+tbody tr:hover{background:var(--panel)}
+.foot{font-size:13px;color:var(--mute);margin-top:12px}
+@media(max-width:820px){.cols{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.vids.two{grid-template-columns:minmax(0,1fr)}table{font-size:13px}th,td{padding:6px 4px}.seg button{padding:10px 11px;font-size:14px}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap top">
+<h1>Damping and drag cut the cable's end loads 3 to 22 times. Undamped loads keep growing.</h1>
+<p class="lede">A ground vehicle drives over rough terrain carrying the guide way of a 10&nbsp;m tether. An X500 above it flies its own reference under a PX4-style controller that knows nothing of the tether. Each video is one 20&nbsp;s run, replayed in real time from the saved simulation.</p>
+<div class="ctrl">
+<div class="seg" id="paths" role="group" aria-label="Path"></div>
+<div class="seg" id="runs" role="group" aria-label="Run">
+<button class="d" data-run="damped" aria-pressed="true">Damping + drag</button>
+<button class="u" data-run="undamped" aria-pressed="false">No damping</button>
+</div>
+<label class="chk"><input type="checkbox" id="both"> Both runs side by side, in sync</label>
+</div>
+</div></header>
+
+<main class="band" style="padding-top:0"><div class="wrap">
+<div class="vids" id="vids"></div>
+<div class="jump" id="jump"></div>
+<div class="figs" id="figs"></div>
+
+<div class="cols" style="margin-top:30px">
+<section class="note">
+<h2 id="nh"></h2>
+<div id="nt"></div>
+</section>
+<section>
+<h2>Reading the video</h2>
+<ul class="key">
+<li><b>Left:</b> 3D view in east, north and up, following the base and turning slowly. The cable is coloured by its elastic tension: dark is slack, red is high. The scale on each video is set by that run's own loads.</li>
+<li>Square: the guide way on the vehicle. Black line on the ground: the vehicle's path. Faint line on the ground: the cable's shadow.</li>
+<li>The drone is drawn at its true attitude, at twice its size. Blue ring and dashed line: its reference. Grey line: its actual path.</li>
+<li><b>Right:</b> force on the base and tension at the drone, the largest value in each 10&nbsp;ms (log scale, dashed line: copper yield 150&nbsp;N), and the tracking error, with and without the tether. The black cursor marks the current time.</li>
+</ul>
+</section>
+</div>
+
+<h2 style="margin-top:30px">All eight runs</h2>
+<div class="scroll"><table>
+<thead><tr><th>Path</th><th>Run</th><th>Base max [N]</th><th>Drone max [N]</th><th>Error RMS [m]</th><th>No tether [m]</th><th>Slack [%]</th><th>Lowest cable [cm]</th></tr></thead>
+<tbody id="tb"></tbody>
+</table></div>
+<p class="foot">Peaks are the largest value per 10&nbsp;ms. Error, tilt and slack are over the cruise phase, t&nbsp;&ge;&nbsp;4&nbsp;s. For the straight damped run, the base maximum leaves out three intervals at Newton-solver cap steps; with them it is 417&nbsp;N. Lowest cable: height of the cable's lowest point above the terrain below it. A negative value means it passes through the ground, which is not modelled. Click a row to load that run.</p>
+</div></main>
+
+<script>
+{
+const S={"straight_undamped":{"pb":808.8,"pd":1091.5,"err":0.68,"ff":0.5,"slack":86,"clr":-19,"tilt":31.0},"straight_damped":{"pb":193.6,"pd":150.6,"err":0.39,"ff":0.5,"slack":26,"clr":-5,"tilt":27.5},"serpentine_undamped":{"pb":291.6,"pd":459.6,"err":0.25,"ff":0.022,"slack":67,"clr":60,"tilt":14.4},"serpentine_damped":{"pb":20.2,"pd":21.3,"err":0.22,"ff":0.022,"slack":4,"clr":60,"tilt":10.1},"circle_undamped":{"pb":14.6,"pd":17.5,"err":0.2,"ff":0.028,"slack":45,"clr":-28,"tilt":6.1},"circle_damped":{"pb":4.7,"pd":5.1,"err":0.2,"ff":0.028,"slack":6,"clr":-27,"tilt":6.0},"figure8_undamped":{"pb":66.0,"pd":90.7,"err":0.28,"ff":0.01,"slack":47,"clr":4,"tilt":8.0},"figure8_damped":{"pb":11.8,"pd":13.6,"err":0.27,"ff":0.01,"slack":8,"clr":1,"tilt":8.1}};
+const P=[
+ {id:"straight",name:"Straight",
+  jumps:[["first jerk taut",6.0],["second",12.6],["third",19.2],["cable below ground",5.1]],
+  text:["The vehicle drives straight at 3 m/s; the drone trails it and surges back and forth. Each surge jerks the cable taut, at about 6.3, 12.9 and 19.5 s.","With damping each event peaks at 140 to 190 N at both ends, then the cable recoils and piles up next to the guide way. Without damping the vibration from each event never dies out, and the loads climb to 1091 N at the drone and 809 N on the base near the end.","The reference is too fast even without a tether: the free drone also misses it by 0.5 m and tilts 34°."]},
+ {id:"serpentine",name:"Serpentine",
+  jumps:[["taut at the weave",7.0],["peak, damped",16.6],["peak, undamped",19.3]],
+  text:["The vehicle weaves 3 m left and right while the drone flies the centre line. The cable is pulled taut twice per weave, slowly.","With damping the ends stay below 21 N. Without damping the loading excites axial vibration that builds up all run, to 460 N at the drone in the last second. The guide way's vertical shaking is largest on this path."]},
+ {id:"circle",name:"Circle",
+  jumps:[["cable sags below ground",7.5],["closest to taut",11.5]],
+  text:["The vehicle circles the slowly orbiting drone. The cable is never jerked taut: the end forces stay at 2 to 5 N with damping and 5 to 18 N without, almost all of it vibration left over from the start.","This is the case where the cable sags lowest. Around 8 s its lowest point is up to 28 cm below the terrain. Ground contact is not modelled, so watch the cable shadow there."]},
+ {id:"figure8",name:"Figure eight",
+  jumps:[["first stretch",4.0],["second",10.8],["third",17.6]],
+  text:["The drone hovers almost in place while the vehicle drives a figure eight towards and away from it. The cable is stretched three times, at about 4.4, 11.3 and 18.7 s.","Damped, the drone-end tension peaks at 7 to 14 N; undamped, at 16, 27 and 91 N. Each time, the drone is pulled 0.4 to 0.5 m off its reference."]}
+];
+let cur="straight",run="damped",both=false;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const RL={damped:"Damping + drag",undamped:"No damping"};
+$("paths").innerHTML=P.map(p=>`<button data-p="${p.id}" aria-pressed="${p.id===cur}">${p.name}</button>`).join("");
+function vids(){return [...document.querySelectorAll("#vids video")]}
+function render(keepT){
+  const t0=keepT?(vids()[0]?.currentTime||0):0, wasPlaying=keepT&&vids()[0]&&!vids()[0].paused;
+  const p=P.find(x=>x.id===cur);
+  const rs=both?["damped","undamped"]:[run];
+  $("vids").className="vids"+(both?" two":"");
+  $("vids").innerHTML=rs.map(r=>`<div class="vbox"><video src="videos/${p.id}_${r}.mp4" ${both&&r==="undamped"?"muted":"controls"} playsinline preload="metadata" muted></video><div class="vcap"><span><span class="tag" style="background:var(--${r[0]})"></span>${p.name}, ${RL[r].toLowerCase()}</span><i>20 s, real time</i></div></div>`).join("");
+  const vs=vids();
+  vs.forEach(v=>v.addEventListener("loadedmetadata",()=>{if(t0)v.currentTime=t0;if(wasPlaying)v.play().catch(()=>{})},{once:true}));
+  if(vs.length===2){const [a,b]=vs;
+    a.addEventListener("play",()=>{b.currentTime=a.currentTime;b.play().catch(()=>{})});
+    a.addEventListener("pause",()=>b.pause());
+    a.addEventListener("seeked",()=>{b.currentTime=a.currentTime});
+    a.addEventListener("ratechange",()=>{b.playbackRate=a.playbackRate});
+    a.addEventListener("timeupdate",()=>{if(Math.abs(b.currentTime-a.currentTime)>0.15)b.currentTime=a.currentTime});}
+  $("jump").innerHTML=`<span>Jump to:</span>`+p.jumps.map(([l,s])=>`<button data-t="${s}">${esc(l)} · ${s.toFixed(1)} s</button>`).join("");
+  const k=`${cur}_${both?"damped":run}`, s=S[k];
+  const fig=(v,l)=>`<div class="fig1"><b>${v}</b><small>${l}</small></div>`;
+  const figsFor=(r)=>{const s=S[`${cur}_${r}`];return [fig(s.pb.toFixed(s.pb<100?1:0)+" N",`largest force on the base, ${RL[r].toLowerCase()}`),fig(s.pd.toFixed(s.pd<100?1:0)+" N",`largest tension at the drone, ${RL[r].toLowerCase()}`)]};
+  $("figs").innerHTML=(both?[...figsFor("damped"),...figsFor("undamped")]:[...figsFor(run),fig(s.err.toFixed(2)+" m",`RMS tracking error (${s.ff.toFixed(2)} m without tether)`),fig(s.tilt.toFixed(0)+"°","largest drone tilt"),fig(s.clr+" cm","lowest cable point above ground")]).join("");
+  $("nh").textContent=p.name;
+  $("nt").innerHTML=p.text.map(x=>`<p>${esc(x)}</p>`).join("");
+  document.querySelectorAll("#paths button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.p===cur));
+  document.querySelectorAll("#runs button").forEach(b=>b.setAttribute("aria-pressed",!both&&b.dataset.run===run));
+  document.querySelectorAll("#tb tr").forEach(tr=>tr.classList.toggle("on",tr.dataset.p===cur&&(both||tr.dataset.r===run)));
+}
+$("tb").innerHTML=P.flatMap(p=>["damped","undamped"].map(r=>{const s=S[`${p.id}_${r}`];return `<tr data-p="${p.id}" data-r="${r}"><td>${p.name}</td><td><span class="tag" style="background:var(--${r[0]})"></span>${RL[r]}</td><td>${s.pb.toFixed(s.pb<100?1:0)}</td><td>${s.pd.toFixed(s.pd<100?1:0)}</td><td>${s.err.toFixed(2)}</td><td>${s.ff.toFixed(2)}</td><td>${s.slack}</td><td>${s.clr}</td></tr>`})).join("");
+$("paths").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;cur=b.dataset.p;location.hash=cur;render(false)});
+$("runs").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;run=b.dataset.run;both=false;$("both").checked=false;render(true)});
+$("both").addEventListener("change",e=>{both=e.target.checked;render(true)});
+$("jump").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const t=+b.dataset.t;const vs=vids();vs.forEach(v=>{v.currentTime=t});vs[0].play().catch(()=>{});});
+$("tb").addEventListener("click",e=>{const tr=e.target.closest("tr");if(!tr)return;cur=tr.dataset.p;run=tr.dataset.r;both=false;$("both").checked=false;location.hash=cur;render(false);window.scrollTo({top:0,behavior:"smooth"})});
+const fromHash=()=>{const h=location.hash.slice(1);if(P.some(p=>p.id===h)&&h!==cur){cur=h;render(false)}};
+window.addEventListener("hashchange",fromHash);
+const h0=location.hash.slice(1);if(P.some(p=>p.id===h0))cur=h0;
+render(false);
+}
+</script>
+</body>
+</html>
