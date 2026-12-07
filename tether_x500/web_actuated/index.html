@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tethered X500 run videos</title>
-<meta name="claude:search" content="Video viewer for eight simulations of a tethered quadcopter flying over a ground vehicle on rough terrain: four paths, each with and without cable damping. Pick a path and run, play the 3D animation with the cable coloured by tension, compare both runs side by side in sync, and jump to the load events. Looks like a newspaper graphics page with a video player, run selector and key figures.">
+<meta name="claude:search" content="Video viewer for eight simulations of a tethered quadcopter flying over a ground vehicle on rough terrain: four paths, each with and without cable damping. Pick a path, run and camera (fixed on the whole path or following), play the 3D animation with the cable coloured by tension, compare both runs side by side in sync, and jump to the load events. Looks like a newspaper graphics page with a video player, run selector and key figures.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -74,6 +74,10 @@ tbody tr:hover{background:var(--panel)}
 <button class="d" data-run="damped" aria-pressed="true">Damping + drag</button>
 <button class="u" data-run="undamped" aria-pressed="false">No damping</button>
 </div>
+<div class="seg" id="cams" role="group" aria-label="Camera">
+<button data-cam="fixed" aria-pressed="true">Fixed camera, whole path</button>
+<button data-cam="follow" aria-pressed="false">Following camera</button>
+</div>
 <label class="chk"><input type="checkbox" id="both"> Both runs side by side, in sync</label>
 </div>
 </div></header>
@@ -91,10 +95,10 @@ tbody tr:hover{background:var(--panel)}
 <section>
 <h2>Reading the video</h2>
 <ul class="key">
-<li><b>Left:</b> 3D view in east, north and up, following the base and turning slowly. The cable is coloured by its elastic tension: dark is slack, red is high. The scale on each video is set by that run's own loads.</li>
+<li><b>3D view</b> in east, north and up. The fixed camera shows the whole path at true proportions, with the full vehicle path (thin black, on the ground) and drone reference (dotted blue) drawn from the start; the drone is enlarged more on the long paths, as noted in the video. The following camera tracks the vehicle and turns slowly. The cable is coloured by its elastic tension: dark is slack, red is high. The scale on each video is set by that run's own loads.</li>
 <li>Square: the guide way on the vehicle. Black line on the ground: the vehicle's path. Faint line on the ground: the cable's shadow.</li>
 <li>The drone is drawn at its true attitude, at twice its size. Blue ring and dashed line: its reference. Grey line: its actual path.</li>
-<li><b>Right:</b> force on the base and tension at the drone, the largest value in each 10&nbsp;ms (log scale, dashed line: copper yield 150&nbsp;N), and the tracking error, with and without the tether. The black cursor marks the current time.</li>
+<li><b>Histories:</b> force on the base and tension at the drone, the largest value in each 10&nbsp;ms (log scale, dashed line: copper yield 150&nbsp;N), and the tracking error, with and without the tether. The black cursor marks the current time.</li>
 </ul>
 </section>
 </div>
@@ -124,7 +128,7 @@ const P=[
   jumps:[["first stretch",4.0],["second",10.8],["third",17.6]],
   text:["The drone hovers almost in place while the vehicle drives a figure eight towards and away from it. The cable is stretched three times, at about 4.4, 11.3 and 18.7 s.","Damped, the drone-end tension peaks at 7 to 14 N; undamped, at 16, 27 and 91 N. Each time, the drone is pulled 0.4 to 0.5 m off its reference."]}
 ];
-let cur="straight",run="damped",both=false;
+let cur="straight",run="damped",both=false,cam="fixed";
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const RL={damped:"Damping + drag",undamped:"No damping"};
@@ -135,7 +139,7 @@ function render(keepT){
   const p=P.find(x=>x.id===cur);
   const rs=both?["damped","undamped"]:[run];
   $("vids").className="vids"+(both?" two":"");
-  $("vids").innerHTML=rs.map(r=>`<div class="vbox"><video src="videos/${p.id}_${r}.mp4" ${both&&r==="undamped"?"muted":"controls"} playsinline preload="metadata" muted></video><div class="vcap"><span><span class="tag" style="background:var(--${r[0]})"></span>${p.name}, ${RL[r].toLowerCase()}</span><i>20 s, real time</i></div></div>`).join("");
+  $("vids").innerHTML=rs.map(r=>`<div class="vbox"><video src="videos/${p.id}_${r}${cam==="fixed"?"_fixed":""}.mp4" ${both&&r==="undamped"?"muted":"controls"} playsinline preload="metadata" muted></video><div class="vcap"><span><span class="tag" style="background:var(--${r[0]})"></span>${p.name}, ${RL[r].toLowerCase()}</span><i>${cam==="fixed"?"fixed camera":"following camera"}, 20 s</i></div></div>`).join("");
   const vs=vids();
   vs.forEach(v=>v.addEventListener("loadedmetadata",()=>{if(t0)v.currentTime=t0;if(wasPlaying)v.play().catch(()=>{})},{once:true}));
   if(vs.length===2){const [a,b]=vs;
@@ -152,12 +156,14 @@ function render(keepT){
   $("nh").textContent=p.name;
   $("nt").innerHTML=p.text.map(x=>`<p>${esc(x)}</p>`).join("");
   document.querySelectorAll("#paths button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.p===cur));
+  document.querySelectorAll("#cams button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.cam===cam));
   document.querySelectorAll("#runs button").forEach(b=>b.setAttribute("aria-pressed",!both&&b.dataset.run===run));
   document.querySelectorAll("#tb tr").forEach(tr=>tr.classList.toggle("on",tr.dataset.p===cur&&(both||tr.dataset.r===run)));
 }
 $("tb").innerHTML=P.flatMap(p=>["damped","undamped"].map(r=>{const s=S[`${p.id}_${r}`];return `<tr data-p="${p.id}" data-r="${r}"><td>${p.name}</td><td><span class="tag" style="background:var(--${r[0]})"></span>${RL[r]}</td><td>${s.pb.toFixed(s.pb<100?1:0)}</td><td>${s.pd.toFixed(s.pd<100?1:0)}</td><td>${s.err.toFixed(2)}</td><td>${s.ff.toFixed(2)}</td><td>${s.slack}</td><td>${s.clr}</td></tr>`})).join("");
 $("paths").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;cur=b.dataset.p;location.hash=cur;render(false)});
 $("runs").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;run=b.dataset.run;both=false;$("both").checked=false;render(true)});
+$("cams").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;cam=b.dataset.cam;render(true)});
 $("both").addEventListener("change",e=>{both=e.target.checked;render(true)});
 $("jump").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const t=+b.dataset.t;const vs=vids();vs.forEach(v=>{v.currentTime=t});vs[0].play().catch(()=>{});});
 $("tb").addEventListener("click",e=>{const tr=e.target.closest("tr");if(!tr)return;cur=tr.dataset.p;run=tr.dataset.r;both=false;$("both").checked=false;location.hash=cur;render(false);window.scrollTo({top:0,behavior:"smooth"})});
