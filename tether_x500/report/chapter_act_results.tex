@@ -1,0 +1,250 @@
+% Chapter 2, part 2: cases, results, numerics, limitations
+\section{Simulation cases}
+\label{sec:act-cases}
+Every case pairs a horizontal base path $(x_b,y_b)(\sigma)$, carried over the terrain by Eq.~\eqref{eq:act-pb}, with a drone reference $x_r(\sigma)$ for the centre of mass. Both use the same time warp $\sigma(t)$ of Eq.~\eqref{eq:act-sigma}, so base and drone start together from rest, hold for $1\,$s and reach full speed at $t=4\,$s. Heights are given as $z$ in the NED frame, so $z=-8.4\,$m is $8.4\,$m above the terrain datum. The four cases are (Fig.~\ref{fig:act-paths}):
+\begin{description}
+\item[Straight.] The base drives along $x$ at $3\,$m/s, $(x_b,y_b)=(3\sigma,0)$. The drone trails behind it and surges back and forth, $x_r=\bigl(3\sigma-5-1.3\sin(0.6\pi\sigma),\ 0.8\sin(0.3\pi\sigma),\ -8.4+0.4\sin(0.9\pi\sigma)\bigr)$. The surge at $0.3\,$Hz makes the distance cross $10\,$m once every $3.3\,$s, sharply, at a relative speed of up to $2.5\,$m/s.
+\item[Serpentine.] The base weaves at $2\,$m/s with a $3\,$m lateral amplitude, $(x_b,y_b)=(2\sigma,\ 3\sin(0.3\pi\sigma))$. The drone flies straight down the centre line, $x_r=(2\sigma-5.5,\ 0,\ -8.6)$. The weave alone stretches the distance beyond $10\,$m twice per weave period ($6.7\,$s), each time near the largest lateral offset, and the distance changes slowly.
+\item[Circle.] The base drives a circle of radius $6\,$m at $2.4\,$m/s, $(x_b,y_b)=6\bigl(\sin0.4\sigma,\ 1-\cos0.4\sigma\bigr)$, centred at $(0,6)$. The drone flies a small circle of radius $0.6\,$m near the centre in the opposite direction, $x_r=\bigl(1.4+0.6\sin(-0.6\sigma),\ 6-0.6\cos(-0.6\sigma),\ -7.4\bigr)$. Its centre is offset by $1.4\,$m from the base circle's centre, so the distance varies once per relative revolution, every $6.3\,$s.
+\item[Figure eight.] The base drives a figure eight of $5\times2.5\,$m, $(x_b,y_b)=\bigl(5\sin\phi,\ 2.5\sin2\phi\bigr)$ with $\phi=0.45\sigma+\pi/3$, at up to $3.3\,$m/s. The drone hovers almost in place, $x_r=(-0.6\sin\phi,\ 2,\ -8.7)$. Here the distance changes only because the base drives towards and away from the nearly stationary drone, twice per loop of $14\,$s.
+\end{description}
+Table~\ref{tab:act-cases} lists the resulting distance between the guide way and the reference position of the attachment point, $\|x_r+\rho_c-p_b\|$, which is $10\,$m when the cable would be exactly straight, and Fig.~\ref{fig:act-geometry} shows it over time together with the terrain height under the base. The terrain makes the guide way move vertically by up to $\pm13.5\,$cm, with vertical accelerations of up to $8\,\mathrm{m/s^2}$ (serpentine). The reference distance exceeds $10\,$m for $9$--$34\,\%$ of the cruise phase, by up to $34\,$cm, so the tether cannot follow the reference and is pulled taut: the controller is meant to be fighting the tether there. Each case was run twice, with damping and drag and with neither (Sec.~\ref{sec:act-step}), for $20\,$s of simulated time, $2\times10^5$ steps.
+
+\begin{table}[t]
+\centering\small\singlespacing
+\caption{Simulation cases. Distance: from the guide way to the reference attachment point; ``$>10\,$m'' is the share of the cruise phase ($t\ge4\,$s) in which it exceeds the tether length. Speeds and accelerations are maxima over the run.}
+\label{tab:act-cases}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Path & \multicolumn{3}{c}{distance [m]} & $>10\,$m & base speed & base $|\ddot z|$ & drone speed\\
+ & at $t=0$ & min & max & [\%] & [m/s] & [m/s$^2$] & [m/s]\\
+\midrule
+straight & 9.16 & 8.24 & 10.34 & 11 & 3.10 & 5.6 & 5.45\\
+serpentine & 9.60 & 9.57 & 10.21 & 34 & 3.55 & 8.3 & 2.00\\
+circle & 8.70 & 8.10 & 10.24 & 9 & 2.47 & 4.2 & 0.36\\
+figure eight & 9.48 & 8.12 & 10.31 & 33 & 3.26 & 7.0 & 0.27\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_act_paths.pdf}
+\caption{Base paths (black) and drone references (blue dashed) seen from above, over the terrain height (colour). The orange line is the drone's actual path in the damped run. Dots mark the starting points.}
+\label{fig:act-paths}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_act_geometry.pdf}
+\caption{Prescribed geometry. (a) Distance from the guide way to the reference attachment point; above the orange line the tether must be taut and stretched for the drone to be on its reference. (b) Terrain height under the base, which the guide way follows.}
+\label{fig:act-geometry}
+\end{figure}
+
+\section{Results}
+\label{sec:act-results}
+Table~\ref{tab:act-results} summarizes the eight runs, Fig.~\ref{fig:act-summary} compares the end forces and the tracking error, and Fig.~\ref{fig:act-ground} shows the ground clearance and the slack share of every run. Each case then has three figures: time histories (Figs.~\ref{fig:act-straight-hist}, \ref{fig:act-serp-hist}, \ref{fig:act-circ-hist}, \ref{fig:act-f8-hist}), a zoom on the end forces around the largest drone-end tension of the undamped run, and snapshots of the cable seen from the moving base in the same window.
+
+The forces are defined as follows. ``Force on the base'' is the magnitude of the cable's reaction on the guide way, $|f_{\rm base}|$ of Eq.~\eqref{eq:act-fbase}. ``Tension at the drone'' is the axial force $N_{\rm drone}$ of Eq.~\eqref{eq:act-endforces} at the drone end, which includes the damper force in damped runs. Both are recorded as the largest value over all steps of each $10\,$ms interval, so short spikes are not lost by the sampling. The axial force at the base end, $N_{\rm base}$, is recorded the same way. It differs from $|f_{\rm base}|$ by the inertia and weight of the end of the cable and by the bending force, and is shown in the zoom figures. Statistics marked ``cruise'' are over $t\ge4\,$s, after the speed ramp. The tracking error is the distance between the drone's centre of mass and its reference.
+
+\begin{table}[t]
+\centering\small\singlespacing
+\caption{Results of the eight runs, $20\,$s each. U: no damping or drag; D: damping and drag. Forces: largest per-$10\,$ms peak over the run, and 95th percentile of the peaks in the cruise phase. Mean: mean drone-end tension in the cruise phase. Slack: mean share of the cable with $\varepsilon\le0$ in the cruise phase. Error: RMS tracking error in the cruise phase, with the tether-free value in brackets. Tilt: largest tilt in the cruise phase. $W_{\rm base}$, $W_{\rm act}$: work done by the base and by the rotors over the run. Budget: $\max_k|E_k-E_0-W_k|$. For the damped straight run, the force values in brackets exclude the $10\,$ms intervals within $50\,$ms of a step at the Newton iteration cap, and the budget value in brackets is that before the first such step (Sec.~\ref{sec:act-numerics}).}
+\label{tab:act-results}
+\footnotesize\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}llrrrrrrrrrrr@{}}
+\toprule
+ & & \multicolumn{2}{c}{base [N]} & \multicolumn{3}{c}{drone [N]} & slack & error & tilt & $W_{\rm base}$ & $W_{\rm act}$ & budget\\
+\cmidrule(lr){3-4}\cmidrule(lr){5-7}
+Path & run & max & p95 & max & p95 & mean & [\%] & [m] & [$^\circ$] & [J] & [J] & [J]\\
+\midrule
+straight & U & 809 & 281 & 1091 & 529 & 8.4 & 86 & 0.68 (0.50) & 31 & 151 & $-157$ & $3.8\times10^{-2}$\\
+ & D & 417 [194] & 24 & 151 & 13 & 4.0 & 26 & 0.39 (0.50) & 28 & 113 & $-38$ & 3.3 [$1.3\times10^{-2}$]\\
+serpentine & U & 292 & 101 & 460 & 171 & 5.8 & 67 & 0.25 (0.02) & 14 & 80 & $-70$ & $1.2\times10^{-2}$\\
+ & D & 20 & 8.0 & 21 & 9.4 & 3.8 & 3.8 & 0.22 (0.02) & 10 & 67 & $-48$ & $1.9\times10^{-3}$\\
+circle & U & 15 & 9.0 & 18 & 14 & 2.7 & 45 & 0.20 (0.03) & 6.1 & 0.4 & 0.1 & $4.6\times10^{-4}$\\
+ & D & 4.7 & 2.1 & 5.1 & 3.6 & 2.4 & 5.7 & 0.20 (0.03) & 6.0 & 2.1 & 0.3 & $1.1\times10^{-4}$\\
+figure eight & U & 66 & 27 & 91 & 44 & 3.8 & 47 & 0.28 (0.01) & 8.0 & 4.8 & $-3.4$ & $1.9\times10^{-3}$\\
+ & D & 12 & 5.0 & 14 & 6.7 & 3.1 & 7.8 & 0.27 (0.01) & 8.1 & 6.1 & $-2.9$ & $3.4\times10^{-4}$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_act_summary.pdf}
+\caption{(a) Largest force on the base and (b) largest tension at the drone in each run (log scale); dashed line: copper yield, $150\,$N. The hatched part of the damped straight bar in (a) comes from the $10\,$ms intervals around steps that reached the Newton iteration cap and is not reliable. (c) RMS tracking error in the cruise phase, with the tether-free baseline.}
+\label{fig:act-summary}
+\end{figure}
+
+\paragraph{Overview.} Three results hold across all four paths.
+\begin{enumerate}
+\item \emph{Damping and drag reduce the end loads by a factor of 3 to 22.} The largest drone-end tension falls from $1091$, $460$, $18$ and $91\,$N (no damping) to $151$, $21$, $5.1$ and $14\,$N (damping and drag), and the base force by similar factors. With damping, only the straight path exceeds the copper yield force of $150\,$N, in one $10\,$ms interval at the drone end and in three at the base (not counting the unreliable intervals around capped Newton steps).
+\item \emph{Without damping the loads grow with time.} In every undamped run the largest end forces occur in the last $2.5\,$s (Table~\ref{tab:act-results}: at $17.7$--$19.9\,$s), and the largest drone-end tension in $12$--$20\,$s exceeds that in $4$--$12\,$s by a factor of $1.9$ (straight), $3.8$ (serpentine) and $3.4$ (figure eight). The time-averaged axial strain energy grows in the same way: on the straight path it is $0.03\,$J in $10$--$12\,$s and $0.19\,$J in $18$--$20\,$s. The base does work on the cable, and without damping nothing removes the part of it that goes into axial vibration (Sec.~\ref{sec:act-energy}). The undamped peaks are therefore not a steady-state property of the path; a longer run would show larger values.
+\item \emph{The tether degrades tracking by an order of magnitude.} On the three paths that the drone can follow without a tether, the RMS error rises from $0.01$--$0.03\,$m to $0.20$--$0.28\,$m, and the drone tilts by up to $6$--$14^\circ$ instead of below $1.5^\circ$. Damping changes this by less than $15\,\%$: the error is caused by the slowly varying mean pull of the cable, not by its vibration.
+\end{enumerate}
+
+\paragraph{Hold phase.} In the first second, base and drone are at rest. The drone-end tension averages $1.9$--$2.5\,$N in all runs, close to the weight of the $10\,$m cable, $\mu L_dg=2.45\,$N, most of which hangs from the drone because the cable rises steeply from the guide way. The controller's hover thrust is that of the drone alone; the vertical velocity loop takes up the extra load, with a height error of up to $14\,$cm in the hold phase, and the rotor thrusts settle at about $5.6\,$N instead of the $5.06\,$N hover value (Fig.~\ref{fig:act-circ-hist}g). The two runs of each pair differ already here. The initial catenary is unstretched (Sec.~\ref{sec:act-base}), so the cable starts slightly out of equilibrium. With damping the resulting axial vibration decays within milliseconds, and the drone-end tension fluctuates by $0.25$--$0.30\,$N (standard deviation). Without damping it persists, with standard deviations of $1.3$--$2.6\,$N, and peaks of $7$--$14\,$N per $10\,$ms. This is why the undamped force histories sit roughly a decade above the damped ones from the start (Figs.~\ref{fig:act-straight-hist}--\ref{fig:act-f8-hist}a, b), and why the undamped runs have $45$--$86\,\%$ slack share while their cable is, on average, under the same tension: the axial vibration puts parts of the cable alternately in tension and compression.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_act_ground.pdf}
+\caption{Top: height of the lowest point of the cable above the terrain directly below it; $60\,$cm is the guide-way height, reached when no part of the cable is lower than the guide way. Ground contact is not modelled, so negative values mean that the cable passes through the ground (Sec.~\ref{sec:act-limits}). Bottom: share of the cable that is slack, $\varepsilon\le0$.}
+\label{fig:act-ground}
+\end{figure}
+
+\subsection{Straight path}
+On the straight path the drone trails the base and surges back and forth relative to it (Sec.~\ref{sec:act-cases}). Its reference is demanding even without a tether: speed up to $5.5\,$m/s and acceleration up to $5.4\,\mathrm{m/s^2}$. Without a tether the drone already tilts by up to $34^\circ$ and tracks with $0.50\,$m RMS error (Fig.~\ref{fig:act-straight-hist}d, h). With the tether, at least one motor command is at full thrust $15\,\%$ (undamped) and $7\,\%$ (damped) of the cruise phase, and at times a motor drops below $1\,$N (panel g). The tethered damped run tracks slightly better than the tether-free one ($0.39$ against $0.50\,$m RMS); the cause was not isolated, and the difference is smaller than the error the controller makes on this reference by itself.
+
+The tether loads come in three events, at about $6.3$, $12.9$ and $19.6\,$s, once per surge (Fig.~\ref{fig:act-straight-hist}e, f, the vertical bands). In each, the drone moves away from the base at about $2.6\,$m/s, the chord between the guide way and the attachment point approaches $10\,$m, and the cable is jerked taut. In the damped run the chord stops at $9.97$--$9.99\,$m, and the force at both ends rises in about $0.3\,$s to peaks of $147$, $194$ and $142\,$N at the base and $131$, $151$ and $138\,$N at the drone. The two ends carry almost the same force during these events: the cable is straight and taut, and its inertia matters little. The cable then recoils; within $0.05\,$s of each peak $44$--$60\,\%$ of it is slack, and as the drone comes back towards the base the slack cable is pushed together near the guide way. Elements there are compressed to strains of $-0.8$ to $-0.99$ (a real cable would loop instead; Sec.~\ref{sec:act-limits}). In this crumpled state short isolated spikes appear at the base end, with $|f_{\rm base}|$ up to $117\,$N and $N_{\rm base}$ up to $258\,$N while the drone end carries almost nothing (Fig.~\ref{fig:act-straight-zoom}, right). These spikes come from a few steps in which a crushed end element briefly reopens, and they are the steps at which the Newton solver needs many iterations; three of them reach the cap. Their size is not reliable (Sec.~\ref{sec:act-numerics}). The largest forces at the base in Table~\ref{tab:act-results}, $417\,$N in the base reaction and $1098\,$N axial, both occur in such an interval. Excluding those intervals the damped peaks are $194\,$N (base) and $151\,$N (drone), both during the second jerk-taut event at $12.92\,$s, which is physical.
+
+Without damping the same three events occur, but between them the cable does not settle. The axial vibration excited by each event persists and adds to the next one, the force histories stay between $10$ and $1000\,$N for the rest of the run, and the drone-end tension exceeds $150\,$N in $769$ of the $1600$ cruise intervals. The largest values, $1091\,$N at the drone at $19.35\,$s and $809\,$N on the base at $19.54\,$s, are a strain of $1.1\,\%$ and $54$ times the drone's weight. They occur while the snapshots show a cable that is slack and curved along most of its length with short stretched segments (Fig.~\ref{fig:act-straight-snap}): stress waves travelling along a cable that is not straight. The heat map (Fig.~\ref{fig:act-straight-hist}e) shows these as isolated dark points scattered over the whole length. The base does $151\,$J of work on the cable and the rotors absorb $157\,$J: the controller, fighting the jerks, takes out the energy that the base puts in.
+
+The cable comes below ground level once, at $5.3\,$s, by $19\,$cm (undamped) and $5\,$cm (damped), during the first approach, when the slack cable sags next to the base (Fig.~\ref{fig:act-ground}). Ground contact is not modelled.
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=0.92\linewidth]{figures/fig_act_straight_histories.pdf}
+\caption{Straight path, time histories. (a) Force on the base and (b) tension at the drone, largest per $10\,$ms (log scale), with the copper yield force and the drone's weight. (c) Chord from the guide way to the attachment point; dashed: $10\,$m. (d) Tracking error, with the tether-free baseline. (e, f) Elastic tension along the cable (vertical axis: guide way at 0, drone at 1) against time. (g) Largest and smallest of the four rotor thrusts; dashed: limit, dotted: hover thrust of the drone alone. (h) Tilt of the drone's body $z$ axis from vertical. Grey band: hold and speed ramp, $t<4\,$s.}
+\label{fig:act-straight-hist}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_act_straight_zoom.pdf}
+\caption{Straight path, end forces in $17.85$--$20\,$s, largest per $10\,$ms: base reaction $|f_{\rm base}|$, axial force at the base end $N_{\rm base}$, and axial force at the drone end $N_{\rm drone}$. The right panel has its own scale. In the damped run the base-end spikes after $19.6\,$s occur while the cable is slack and crumpled next to the guide way.}
+\label{fig:act-straight-zoom}
+\end{figure}
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_act_straight_snapshots.pdf}
+\caption{Straight path: cable shapes relative to the guide way (square) at eight instants in the window of Fig.~\ref{fig:act-straight-zoom}, coloured by elastic tension, seen from the side ($x$, height) and from behind ($y$, height). Dots: attachment point, numbered in time order.}
+\label{fig:act-straight-snap}
+\end{figure}
+
+\subsection{Serpentine}
+The serpentine has the largest share of time with the reference distance above $10\,$m ($34\,\%$), but the distance changes slowly, because only the base's lateral weave changes it. With damping the cable is pulled taut twice per weave, near the largest lateral offset, and goes slack in between only in part (slack share $3.8\,\%$). The end forces follow this smoothly: a mean of $3.8\,$N at the drone, $95\,\%$ of the cruise peaks below $9.4\,$N, and a largest value of $21\,$N at $17.0\,$s, the same at both ends (Fig.~\ref{fig:act-serp-hist}). The drone's tracking error oscillates at the weave frequency with amplitudes up to $0.39\,$m: when the cable is taut the drone is pulled sideways towards the base, and the controller's integrator, with $K_{vI}=0.4\,\mathrm{s^{-2}}$, needs seconds to respond. The tether-free drone tracks the straight line within $0.07\,$m after the ramp.
+
+Without damping the slow loading is the same, but it excites axial vibration, and the forces grow throughout the run: the drone-end peak is $120\,$N in $4$--$12\,$s and $460\,$N in $12$--$20\,$s, at $19.85\,$s. In the last two seconds both ends exceed $150\,$N repeatedly, with spikes of $200$--$460\,$N at the drone and up to $400\,$N axially at the base (Fig.~\ref{fig:act-serp-zoom}). The snapshots (Fig.~\ref{fig:act-serp-snap}) show cables that are nearly straight but carry tension only in short segments. The guide way's vertical motion is largest on this path ($8.3\,\mathrm{m/s^2}$, Table~\ref{tab:act-cases}), and the base does $80\,$J of work in the undamped run against $67\,$J with damping; in both runs the rotors absorb most of it. The cable never sags below the guide way on this path.
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=0.92\linewidth]{figures/fig_act_serpentine_histories.pdf}
+\caption{Serpentine, time histories; panels as in Fig.~\ref{fig:act-straight-hist}.}
+\label{fig:act-serp-hist}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_act_serpentine_zoom.pdf}
+\caption{Serpentine, end forces in $18.35$--$20\,$s; as Fig.~\ref{fig:act-straight-zoom}.}
+\label{fig:act-serp-zoom}
+\end{figure}
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_act_serpentine_snapshots.pdf}
+\caption{Serpentine: cable shapes relative to the guide way at eight instants in $18.35$--$20\,$s; as Fig.~\ref{fig:act-straight-snap}.}
+\label{fig:act-serp-snap}
+\end{figure}
+
+\subsection{Circle}
+The circle is the gentlest case. The drone's own motion is slow ($0.36\,$m/s), the distance changes once per relative revolution ($6.3\,$s), and the chord never comes closer to $10\,$m than $6\,$cm: the reference distance exceeds $10\,$m only briefly near $t=12\,$s (Fig.~\ref{fig:act-geometry}a), and the cable holds the drone back there, which is when the tracking error peaks at $0.42\,$m (Fig.~\ref{fig:act-circ-hist}c, d). The cable is never jerked taut. The end forces are $2$--$5\,$N with damping, with a largest drone-end value of $5.1\,$N at $12.0\,$s, and $5$--$18\,$N without, almost all of it the persistent axial vibration from the start. This case is therefore mainly a measure of the static effect of the tether on the controller: the tethered drone tilts by up to $6^\circ$ against $1.5^\circ$ without the tether, and tracks with $0.20\,$m RMS error against $0.03\,$m. The two runs give the same trajectory to within a few centimetres; the drag and damping remove only $1.9\,$J.
+
+This is the run in which the cable sags lowest. The base passes the drone at $8.1$--$8.6\,$m in $5$--$10\,$s, the cable hangs in a deep catenary, and its lowest point is below the terrain for $12\,\%$ of the run, by up to $28\,$cm at $8\,$s (Fig.~\ref{fig:act-ground}). On real ground the cable would lie on the terrain there and be dragged.
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=0.92\linewidth]{figures/fig_act_circle_histories.pdf}
+\caption{Circle, time histories; panels as in Fig.~\ref{fig:act-straight-hist}.}
+\label{fig:act-circ-hist}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_act_circle_zoom.pdf}
+\caption{Circle, end forces in $16.25$--$19.25$\,s; as Fig.~\ref{fig:act-straight-zoom}.}
+\label{fig:act-circ-zoom}
+\end{figure}
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_act_circle_snapshots.pdf}
+\caption{Circle: cable shapes relative to the guide way at eight instants in $16.25$--$19.25\,$s; as Fig.~\ref{fig:act-straight-snap}.}
+\label{fig:act-circ-snap}
+\end{figure}
+
+\subsection{Figure eight}
+On the figure eight the drone holds nearly still and the base drives towards it and away from it twice per $14\,$s loop. The chord reaches $9.95$--$9.97\,$m at $4.4$, $11.3$ and $18.7\,$s, and the three load events build up as it approaches these maxima (Fig.~\ref{fig:act-f8-hist}). With damping the drone-end tension peaks at $7.4$, $9.6$ and $13.6\,$N, $3$--$6$ times the hover-phase value, and the base force follows within $1$--$2\,$N, with short peaks of $5$--$13\,$N as the guide way crosses the terrain bumps (Fig.~\ref{fig:act-f8-zoom}, right). The drone is pulled towards the base during these events; its tracking error peaks at $0.38$--$0.46\,$m and its tilt at $8^\circ$, against $0.016\,$m and $0.8^\circ$ without the tether.
+
+Without damping, the load events carry peaks of $16$, $27$ and $91\,$N at the drone, the last at $18.02\,$s, where the base force also peaks ($66\,$N). The zoom (Fig.~\ref{fig:act-f8-zoom}) shows that the drone-end tension in the undamped run is a dense sequence of $10\,$ms peaks on top of the slow load, and that the base reaction is smaller than the axial force at the base end: the cable's own inertia takes part of the end force. The snapshots (Fig.~\ref{fig:act-f8-snap}) show, for the same instants, a smooth catenary in the damped run and a cable with tensioned and slack segments in the undamped run. The lowest point of the cable comes within $1$--$4\,$cm of the ground at $7.9\,$s, when the base passes closest to the drone.
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=0.92\linewidth]{figures/fig_act_figure8_histories.pdf}
+\caption{Figure eight, time histories; panels as in Fig.~\ref{fig:act-straight-hist}.}
+\label{fig:act-f8-hist}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_act_figure8_zoom.pdf}
+\caption{Figure eight, end forces in $16.52$--$19.52\,$s; as Fig.~\ref{fig:act-straight-zoom}.}
+\label{fig:act-f8-zoom}
+\end{figure}
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_act_figure8_snapshots.pdf}
+\caption{Figure eight: cable shapes relative to the guide way at eight instants in $16.52$--$19.52\,$s; as Fig.~\ref{fig:act-straight-snap}.}
+\label{fig:act-f8-snap}
+\end{figure}
+
+\subsection{Energy flow}
+\label{sec:act-energy}
+The base and the rotors exchange energy through the cable (Fig.~\ref{fig:act-numerics}b, d). On the straight path and the serpentine the base does $67$--$151\,$J of work on the system over $20\,$s, mostly in steps at the load events, and the rotors do $-38$ to $-157\,$J: the controller, resisting the cable's pull on the drone, takes energy out. The total energy changes by at most $10\,$J in every run, on initial values of $174$--$203\,$J (measured from the datum, with the drone at $7.4$--$8.6\,$m), so the work of the base and of the rotors nearly cancels. On the circle and the figure eight both are below $7\,$J.
+
+The difference between the runs is in where the remaining energy goes. With damping it is removed, mostly by drag (Fig.~\ref{fig:act-dissipation}): on the straight path the airframe drag removes $42\,$J and the cable drag $34\,$J, and the axial damper only $1.4\,$J; on the other paths the total is $2$--$12\,$J. The axial damper removes little energy, but it is what keeps the axial vibration, and hence the end forces, small, in the same way as in Chapter~1. Without damping the energy that reaches the axial modes stays there. Its share of the total is tiny (the mean axial strain energy is below $0.2\,$J in every run), but because the cable is stiff, small strain energies correspond to large forces: $0.19\,$J stored in a $10\,$m cable at $EA=10^5\,$N corresponds to a uniform tension of $62\,$N, and to far more when the strain is concentrated in a few elements.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.55\linewidth]{figures/fig_act_dissipation.pdf}
+\caption{Energy removed by the axial damper, the cable drag and the airframe drag in the four damped runs, over $20\,$s.}
+\label{fig:act-dissipation}
+\end{figure}
+
+\section{Numerical behaviour}
+\label{sec:act-numerics}
+Figure~\ref{fig:act-numerics} collects the diagnostics of all eight runs.
+
+\paragraph{Energy budget.} The error $|E-E_0-W|$, where $W$ now includes $W_{\rm act}$ and $W_{\rm base}$, stays below $4\times10^{-2}\,$J in seven of the eight runs, and below $1.2\times10^{-2}\,$J in the six on the other paths. It is larger than in Chapter~1 ($10^{-7}$--$10^{-5}\,$J for the fixed reel) for two reasons. The work of the base, Eq.~\eqref{eq:act-wbase}, pairs an impulse with a velocity at a time node and is only second-order accurate, and the base and the rotors exchange tens of joules, so a small relative error is visible. The exception is the damped straight run: there the error is $1.3\times10^{-2}\,$J up to $6.49\,$s and then jumps at the three steps that reached the Newton cap, to $0.03$, $0.10$ and $3.3\,$J. Each jump is the energy error of one non-converged step.
+
+\paragraph{Newton iterations.} Typical steps converge in 5--10 iterations, and in seven runs no step needed more than 14. The damped straight run reached the cap of 60 iterations in three intervals, at $6.49$, $13.26$ and $19.78\,$s, in each case while an end element next to the guide way was crushed to a strain near $-0.8$ to $-0.99$. The run continued with the last iterate. As stated in Sec.~\ref{sec:act-results}, the forces in these intervals are not reliable, and Table~\ref{tab:act-results} also gives the peaks without them. That the undamped run of the same path never needed more than 13 iterations suggests that the damper force of a crushed element that reopens is what makes the Newton system hard to solve; this was not investigated further.
+
+\paragraph{Rotation group.} $\|I_3-R^TR\|$ stays below $8\times10^{-12}$ in all runs.
+
+\paragraph{Cost.} Each run took $12$--$29\,$min (damped) or $63$--$70\,$min (undamped) of wall time for $2\times10^5$ steps, with all eight runs sharing the CPU. The mean Newton iteration count is about 8 in both kinds of run, so the longer time of the undamped runs is not explained by the iteration count; it was not investigated further.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_act_numerics.pdf}
+\caption{Numerical diagnostics for the eight runs (line style: path; colour: run). (a) Energy-budget error, including the work of the base and the rotors. (b) Work done by the base. (c) Most Newton iterations needed by any step in each $10\,$ms interval; the line marks the cap. (d) Work done by the rotors.}
+\label{fig:act-numerics}
+\end{figure}
+
+\section{Limitations}
+\label{sec:act-limits}
+\paragraph{Ground contact.} The cable passes through the ground in the straight runs (by up to $19\,$cm, $3\,\%$ of the time without damping) and in the circle runs (by up to $28\,$cm, $12\,\%$ of the time), and comes within $1$--$4\,$cm on the figure eight. Ground contact and friction are not modelled. In those intervals the real cable would lie on the terrain, and the forces near the base would differ.
+
+\paragraph{Crushed slack cable.} As in Chapter~1, a slack element has no axial stiffness and can shorten, held only by bending. Strains down to $-0.99$ occur next to the guide way on the straight path. A real cable would form loops there, and could snag. The shape of the cable in these intervals is qualitative, and the base-end forces from them are not reliable (Sec.~\ref{sec:act-numerics}).
+
+\paragraph{Undamped runs.} The undamped runs have no dissipation in the cable at all, which no real cable has, and their end loads grow over the run. They bound the problem from above; the damped runs, with the damping and drag of Chapter~1, are the estimate to use. The undamped runs also start with an axial vibration from the unstretched initial catenary (Sec.~\ref{sec:act-results}), which a static pre-tensioned initial state would avoid.
+
+\paragraph{Controller and vehicle.} The estimator is ideal, with no noise or delay beyond one step, and the thrust is linear in the command. The PX4 features listed in Sec.~\ref{sec:act-ctrl} are not reproduced. Rotor aerodynamics, ground effect and wind are not modelled. The base is purely kinematic: it is infinitely heavy and its motion is not affected by the tether, so the base force is the force a stiff vehicle mount would have to carry. The reference on the straight path is beyond what the controller can follow even without the tether.
+
+\paragraph{Resolution and length of the runs.} All runs use $N=20$ elements and $h=0.1\,$ms, as in Chapter~1, where the snap test suggested that undamped peak forces are underestimated by about $20\,\%$ at this resolution. No refinement was done for these runs. The runs last $20\,$s, and the undamped loads had not reached a steady level by then.
+
+\section{Reproducing the results}
+\label{sec:act-repro}
+The script \texttt{run\_all\_actuated.sh} starts the eight runs in parallel, each as \texttt{run\_actuated.py} with a path name (\texttt{straight}, \texttt{serpentine}, \texttt{circle}, \texttt{figure8}), the word \texttt{damped} or \texttt{undamped}, and the end time $20\,$s. It sets \texttt{JAX\_PLATFORMS=cpu} and single-threaded XLA, writes the logs to \texttt{logs/act\_*.log}, and saves \texttt{results\_actuated/<path>\_<run>.npz}. Each run also flies the same reference without a tether (\texttt{freeflight.py}) and stores that baseline in the same file. The integrator with the moving base and the rotors is \texttt{lgvi\_actuated.py}, which builds on the Lagrangian and the discrete gradient of \texttt{lgvi\_tether.py}; the controller is \texttt{px4\_control.py}; and the terrain, the paths, the time warp and the initial catenary are in \texttt{paths\_actuated.py}. The figures of this chapter come from \texttt{report/make\_figures\_act.py}, which reads the saved results and writes \texttt{report/figures/stats\_act.json}, containing every number quoted here. Software versions are those of Chapter~1.

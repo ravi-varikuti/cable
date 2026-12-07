@@ -90,7 +90,7 @@ Its continuous limit is $f_{\rm base}=-\bigl[\partial\mathcal L/\partial q_0-\tf
 N_{\rm base}=N_{\rm tot}\big|_{a=0,\ \zeta=\zeta_1},\qquad N_{\rm drone}=N_{\rm tot}\big|_{a=N-1,\ \zeta=\zeta_5},
 \label{eq:act-endforces}
 \end{equation}
-with the strain averaged over the step and, in damped runs, the strain rate taken over the step at the fixed material point (Eq.~\eqref{eq:midfields}). These are the same quadrature values from which the axial forces in the discrete equations are built. $N_{\rm drone}$ is the tension that pulls on the drone's attachment point. A first version of the code used the strain of the nodal tangent instead, $\|d_0\|-1$ and $\|d_N\|-1$. That is not reliable. The nodal tangent enters the energy only through the element's interior, so when an end element crumples (slack cable pushed by the base, with strains down to $-0.8$ inside the element), $\|d_0\|$ can drift far from $1$ without any force. In one run it reached $1.145$, which would have been read as a $14.5\,$kN tension while the largest Gauss-point tension anywhere in the cable was $1.1\,$kN. All runs reported here were repeated with Eq.~\eqref{eq:act-endforces}. For the same reason, the tension plotted along the cable (heat maps and snapshots) uses interior sample points only.
+with the strain averaged over the step and, in damped runs, the strain rate taken over the step at the fixed material point (Eq.~\eqref{eq:midfields}). These are the same quadrature values from which the axial forces in the discrete equations are built. $N_{\rm drone}$ is the tension that pulls on the drone's attachment point. A first version of the code used the strain of the nodal tangent instead, $\|d_0\|-1$ and $\|d_N\|-1$. That is not reliable. The nodal tangent enters the energy only through the element's interior, so when an end element crumples (slack cable pushed by the base, with strains down to $-0.99$ inside the element), $\|d_0\|$ can drift far from $1$ without any force. In one run it reached $1.145$, which would have been read as a $14.5\,$kN tension while the largest Gauss-point tension anywhere in the cable was $1.1\,$kN. All runs reported here were repeated with Eq.~\eqref{eq:act-endforces}. For the same reason, the tension plotted along the cable (heat maps and snapshots) uses interior sample points only.
 
 \subsection{Work done by the base}
 Because the base is driven, the energy of the system is not conserved even without damping. Over one step the base does work $\Lambda_k\cdot v_b(t_k)$ on the cable, so the code accumulates
@@ -184,9 +184,11 @@ Finally, the attitude setpoint is built from the thrust direction and the yaw se
 \subsection{Attitude}
 The PX4 attitude controller is a quaternion P controller that gives priority to the thrust direction over yaw~\cite{brescianini2013}. Let $q$ and $q_d$ be the unit quaternions of $R$ and $R_{sp}$ (Hamilton convention, body to world), and let $q(u\to w)$ be the shortest rotation taking unit vector $u$ to $w$. With $e_z=Re_3$ and $e_{z,d}=R_{sp}e_3$,
 \begin{equation}
+\begin{gathered}
 q_{\rm red}=q(e_z\to e_{z,d})\otimes q,\qquad
-q_{\rm mix}=q_{\rm red}^{-1}\otimes q_d,\qquad
+q_{\rm mix}=q_{\rm red}^{-1}\otimes q_d,\\
 q_d'=q_{\rm red}\otimes\bigl(\cos(w_\psi\arccos q_{{\rm mix},0}),\,0,\,0,\,\sin(w_\psi\arcsin q_{{\rm mix},3})\bigr).
+\end{gathered}
 \label{eq:act-qred}
 \end{equation}
 Here $q_{\rm red}$ is the attitude that tilts the thrust axis onto its setpoint by the shortest path and keeps the current yaw, and $q_{\rm mix}$ is the remaining rotation, a pure yaw about $z$. The yaw weight $w_\psi=0.4$ takes only part of that yaw. The error quaternion and the rate setpoint are
@@ -213,7 +215,7 @@ B=\begin{pmatrix}-y_1&\cdots&-y_4\\ x_1&\cdots&x_4\\ s_1k_m&\cdots&s_4k_m\\ -1&\
 \end{equation}
 The columns of the pseudo-inverse are normalized. Roll and pitch are divided by $n_{1,2}=(\|\mathcal M_{:,j}\|^2/2)^{1/2}$ and yaw by $n_3=(\|\mathcal M_{:,3}\|^2/4)^{1/2}$, and the thrust column is scaled so that a collective command of $1$ sets all four motors to $1$. For the X500 this gives motor commands $u=\pm0.707\,\tau_{n,1}\pm0.707\,\tau_{n,2}\pm\tau_{n,3}+\|\tau_{sp}\|$. One unit of normalized roll or pitch torque is therefore $4\times0.707\,a_rT_{\max}=4.21\,$N\,m, one unit of yaw torque is $4k_mT_{\max}=0.547\,$N\,m, and one unit of thrust is $4T_{\max}=34.2\,$N. The thrust-to-weight ratio of the drone alone is $1.69$.
 
-When a motor would leave $[0,1]$, PX4's sequential desaturation (with ``airmode'' off) is applied. Roll, pitch and thrust are mixed first; the thrust is lowered if a motor exceeds $1$ (it is never raised); then the roll and pitch commands are scaled down if needed; and only then is yaw added. Yaw is reduced first if it saturates a motor, with $15\,\%$ headroom above $1$, and the thrust is lowered once more. Each step shifts the commands along one column of $\mathcal M$ by the smallest amount that brings the most saturated motor back into range, applied once in full and once at half weight, as in PX4. The final commands are clipped to $[0,1]$. Whether any motor needed desaturation is recorded for every rate-loop update.
+When a motor would leave $[0,1]$, PX4's sequential desaturation (with ``airmode'' off) is applied. Roll, pitch and thrust are mixed first; the thrust is lowered if a motor exceeds $1$ (it is never raised); then the roll and pitch commands are scaled down if needed; and only then is yaw added. Yaw is reduced first if it saturates a motor, with $15\,\%$ headroom above $1$, and the thrust is lowered once more. Each step shifts the commands along one column of $\mathcal M$ by the smallest amount that brings the most saturated motor back into range, applied once in full and once at half weight, as in PX4. The final commands are clipped to $[0,1]$. The share of time in which a motor command is at $0$ or $1$ after desaturation is reported with the results.
 
 \begin{table}[t]
 \centering\small\singlespacing
@@ -251,7 +253,7 @@ Each integrator step performs, in order:
 \item advance the motor thrusts by Eq.~\eqref{eq:act-motor} and form $T_\Sigma$, $\tau_T$ by Eq.~\eqref{eq:act-wrench};
 \item set $\Delta q_{0,k}$ from the base path, Eq.~\eqref{eq:act-q0};
 \item solve the 126 equations of Eqs.~\eqref{eq:delx}--\eqref{eq:delR} for $X$ by the Newton method of Sec.~\ref{sec:newton}, with damping, drag, the discrete gradient and the rotor forces in $F^\mp_k$;
-\item evaluate the $q_0$ residual for the base force, Eq.~\eqref{eq:act-fbase}, and the end forces $N_0$, $N_N$;
+\item evaluate the $q_0$ residual for the base force, Eq.~\eqref{eq:act-fbase}, and the end forces $N_{\rm base}$, $N_{\rm drone}$ of Eq.~\eqref{eq:act-endforces};
 \item update the momenta, the accumulated work of every mechanism including $W_{\rm act}$ and $W_{\rm base}$, and the peaks of the current $10\,$ms interval; set $q_{0,k+1}=p_b(t_{k+1})$ exactly.
 \end{enumerate}
 The whole step, controller included, is one JAX function inside \texttt{lax.scan}, so the controller runs in the same compiled loop as the integrator. The undamped runs set $N_d=0$ and the air density to zero, so the only non-conservative forces in them are the rotors and the base.

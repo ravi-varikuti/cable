@@ -76,44 +76,37 @@ It now uses the **outermost Gauss-point axial force** (`ends` in `nc_fields`). T
 replaces the node-located samples of the tension along the cable with neighbouring interior values.
 Both changes are in the code. The methods text describes them.
 
-## Not done yet
+## Status (2026-12-07): done
 
-1. **Re-run all 8 cases** with the fixed code: `./run_all_actuated.sh`, logs in `logs/act_*.log`.
-   - Delete the stale `results_actuated/` first. It holds data from before the fix and partial
-     files from the stopped runs.
-   - Expected wall time: damped runs about 15–30 min each, undamped about 90 min each.
-   - Each run uses one core.
-2. **Make the figures** with
-   `cd report && python3 make_figures_act.py ../results_actuated figures`,
-   then look at every figure.
-3. **Write `report/chapter_act_results.tex`:**
-   - Sections: cases table, results table built from `stats_act.json`, discussion of each case with
-     its figures, numerical behaviour, limitations, reproduction.
-   - Use labels the methods part already references: `sec:act-cases` and `sec:act-results`.
-   - Then uncomment its `\input` in `report/main.tex`.
-4. **Build and check** with
-   `python3 ~/.claude/skills/technical-report/scripts/build_report.py <report dir> --min-pages 40 --max-pages 80`.
-   View every page. Do the mathematical and editorial review.
-5. Commit, push and send the PDF.
+- All 8 runs were re-run with the fixed end-tension code (all completed, 20 s each). The results are in
+  `results_actuated/`, which git ignores: regenerate them with `./run_all_actuated.sh`.
+- The figures and `report/figures/stats_act.json` were regenerated and reviewed. Additions:
+  - `fig_act_ground` (ground clearance and slack share);
+  - force peaks with the capped Newton steps left out (`*_ok`).
+- `report/chapter_act_results.tex` is written and included in `main.tex`. The report builds to 71 pages
+  with no warnings.
 
-## Observations from the pre-fix damped runs
+### Main findings
 
-These only indicate what to expect. Re-check them against the new results.
+- **Damping and drag:** they cut the end loads by a factor of 3–22.
+- **Damped peaks:**
+  - Drone end: 151 N on the straight path, 5–21 N on the other paths.
+  - Base, straight path: 194 N with the capped steps left out.
+- **Undamped loads:** they grow over the run. Two causes:
+  - axial ringing from the unstretched initial catenary;
+  - energy that the base puts in.
+  The undamped peaks are 1091 N (straight) and 460 N (serpentine), at t > 17 s.
+- **Tracking:** RMS error 0.20–0.28 m with the tether, against 0.01–0.03 m without it. On the straight
+  path the reference is beyond the controller even without a tether.
+- **Ground:** the cable passes through the ground on the straight path (−19 cm) and the circle (−28 cm).
+  Ground contact is not modelled.
+- **Newton cap:** the damped straight run hits the cap 3 times. The energy error jumps there, to 3.3 J at
+  the third one, and the base-end spikes in those intervals are not reliable.
 
-- **Straight:**
-  - The slack cable crumples next to the base, with element strain down to −0.99.
-  - Snap loads up to about 1.1 kN mid-cable.
-  - The Newton solver hits its 60-iteration limit at those moments (about 6.6 s, 13.3 s and 19.8 s).
-    The energy-balance error jumps there, reaching about 3 J.
-- **Other paths:** peak loads of about 5–22 N, and energy-balance errors of 1e-4 to 2e-3 J.
-- **Tracking:** the tethered drone tracks worse than without the tether. On the figure eight the
-  RMS error is 0.27 m against 0.01 m.
-- **Ground clearance:** the cable came within about 1 cm of the ground. Ground contact is not
-  modelled, so report the minimum clearance and treat it as a limitation.
-- **Limitations to state in the chapter:**
-  - The estimator is ideal.
-  - The thrust is linear in the command.
-  - No rotor aerodynamics, no wind and no ground contact.
-  - The base is purely kinematic.
-  - One resolution only (N = 20, h = 0.1 ms).
-  - Some PX4 features are simplified; the list is in `chapter_act_methods.tex`.
+### Possible follow-ups
+
+- Static pre-tensioned initial state.
+- Ground contact.
+- Mesh and time-step refinement.
+- Longer undamped runs.
+- Why the damper makes crushed elements hard for Newton.
