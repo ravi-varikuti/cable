@@ -1,0 +1,637 @@
+% Technical report: tethered X500 on a stiff, tension-only cable
+\newcommand{\sbar}{\bar s}
+\newcommand{\pos}[1]{\langle #1\rangle_{+}}
+\newcommand{\hatmap}[1]{\widehat{#1}}
+\newcommand{\tr}{\operatorname{tr}}
+
+\chapter{A Tethered X500 on a Stiff Tension-Only Cable}
+\label{ch:tether}
+
+\section{Scope and what was done}
+\label{sec:scope}
+This report explains, from the beginning, how the simulation code in the folder \texttt{tether\_x500} was built, what equations it solves, and what its results show. The starting point is the paper of Lee, Leok and McClamroch~\cite{lee2011}, which models a flexible string that is wound on a reel, leaves the reel through a fixed guide way, and carries a rigid body at its free end. The paper writes a Lagrangian for this system, discretizes the string with linear finite elements, and integrates the motion with a Lie group variational integrator (LGVI): a time-stepping scheme obtained from a discrete version of Hamilton's principle in which the attitude of the rigid body stays exactly on the rotation group $\mathrm{SO}(3)$~\cite{lee2007,marsden2001}.
+
+The work proceeded in three stages, each built on the previous code. First, the paper's model and its three test cases were reimplemented (file \texttt{lgvi.py}). Second, the string was replaced by a stiff cable with bending stiffness, using cubic Hermite elements (file \texttt{lgvi\_cubic.py}). Third, which is the subject of this report, the cable was given the properties of a copper conductor cable with a Kevlar strength member, the rigid body was replaced by a Holybro X500 quadrotor airframe, and the following terms were added (file \texttt{lgvi\_tether.py}): a tension-only axial law, so that the cable can go slack and snap taut; Kelvin--Voigt axial damping with $2\,\%$ damping in the first axial mode; aerodynamic drag on the cable and on the airframe; and an energy--momentum discrete gradient~\cite{simo1992,gonzalez1996} for the axial force, which was needed because the plain midpoint rule did not remain stable through repeated slack-to-taut switches. Every case was run twice, once without damping and drag and once with them. Table~\ref{tab:terms} lists each term, where it comes from, and where it appears in this report.
+
+\begin{table}[t]
+\centering\small\singlespacing
+\caption{Model terms, their source, and the section that derives them.}
+\label{tab:terms}
+\begin{tabular}{@{}p{2.15in}p{2.05in}l@{}}
+\toprule
+Term & Source & Section\\
+\midrule
+Reel kinetic and gravity energy, Carnot loss, reel torque & Lee et al.~\cite{lee2011} & \ref{sec:lagrangian}, \ref{sec:reelforce}\\
+Rigid body with offset attachment; LGVI on $\mathrm{SO}(3)$, Cayley update & Lee et al.~\cite{lee2011,lee2007} & \ref{sec:lagrangian}, \ref{sec:lgvi}\\
+Cubic Hermite (position + tangent) elements, bending energy & added; cf.\ ANCF cable elements~\cite{gerstmayr2006} & \ref{sec:kinematics}, \ref{sec:potential}\\
+Bending energy of cable wound on the drum & added & \ref{sec:potential}\\
+Tension-only axial law, smoothed kink & added; snap loads~\cite{huang1993} & \ref{sec:potential}\\
+Kelvin--Voigt axial damper, clamped at zero & added; modal damping~\cite{chopra2012,rao2007} & \ref{sec:kv}\\
+Cable drag (normal and tangential) & added; Morison form~\cite{morison1950,choo1973,hoerner1965} & \ref{sec:drag}\\
+Airframe drag force and rotational drag torque & added & \ref{sec:drag}\\
+Forcing by the discrete Lagrange--d'Alembert principle & Marsden and West~\cite{marsden2001} & \ref{sec:forcing}\\
+Energy--momentum discrete gradient for the axial force & added; Simo--Tarnow, Gonzalez~\cite{simo1992,gonzalez1996} & \ref{sec:dg}\\
+Holybro X500 mass and inertia & PX4 simulation model~\cite{px4models} & \ref{sec:system}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The report separates four layers that are easy to mix up: the physical assumptions (what forces exist), the spatial discretization (how the cable shape is represented), the time integration (how one step from $t_k$ to $t_{k+1}$ is defined), and the algebraic solution (how the implicit equations of one step are solved). The evidence is also separated into identities that hold by construction, numerical checks against independent references, and observations from single runs that have not been refined in time step or mesh. All numbers quoted come from the saved results of the runs; nothing in this report was re-simulated.
+
+\section{Physical system, frames and parameters}
+\label{sec:system}
+\subsection{Frames and sign conventions}
+The inertial frame has unit vectors $e_1,e_2,e_3$, with $e_3$ pointing \emph{down}, along gravity; a height is therefore $-z$, where $z=e_3\cdot x$. The guide way, where the cable leaves the reel mechanism, is the origin. The body frame of the drone is the PX4 front--right--down (FRD) frame. The attitude $R\in\mathrm{SO}(3)$ maps body-frame vectors to the inertial frame, and the body angular velocity $\Omega$ is defined by $\dot R=R\hatmap{\Omega}$, where the hat map $\hatmap{a}$ is the skew matrix with $\hatmap{a}v=a\times v$.
+
+\subsection{Reel and cable}
+Figure~\ref{fig:geometry} shows the arrangement. The cable has total unstretched length $L$, and every material point is labelled by its unstretched arc length $\sbar\in[0,L]$ measured from the end fixed to the drum. The scalar $s_p(t)$ is the material coordinate of the point that is at the guide way at time $t$: the part $\sbar<s_p$ is on the reel side, and the part $\sbar\in[s_p,L]$ is deployed. On the reel side the cable is wound on a drum of radius $d$ (length $s_p-b$) and then runs straight over a distance $b$ to the guide way; the drum's rotational inertia is represented by an equivalent mass $k_d$ at radius $d$. Deployment means $\dot s_p<0$; retrieval means $\dot s_p>0$. The cable is not discretized on the reel side, which moves rigidly at speed $|\dot s_p|$.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_geometry.pdf}
+\caption{Geometry, not to scale. The cable runs from the drum through a fixed guide way at the origin to a tether point $q_N$ at the bottom of the X500. The drone hangs upside down, so its centre of mass lies $5\,$cm below the tether point. The scalar $s_p$ is the material coordinate of the cable at the guide way.}
+\label{fig:geometry}
+\end{figure}
+
+\subsection{Drone}
+The end body is the Holybro X500 airframe, taken from the PX4 simulation model \texttt{x500\_base}~\cite{px4models}: a $2.0\,$kg base with inertia $\mathrm{diag}(0.02167,0.02167,0.04)\,\mathrm{kg\,m^2}$ and four rotors of $0.01608\,$kg at $(\pm0.174,\pm0.174)\,$m, $6\,$cm above the base plate. The rotors are treated as rigid and do not spin, and no thrust acts: the drone is \emph{unactuated}. The combined mass is $M=2.0643\,$kg, and the inertia about the combined centre of mass is $J_c=\mathrm{diag}(0.02384,0.02394,0.04400)\,\mathrm{kg\,m^2}$ in FRD. The tether is attached at the bottom centre. The body-fixed vector from the tether point to the centre of mass is $\rho_c=(0,0,-0.05)\,$m in FRD (the centre of mass is $5\,$cm above the bottom in the body's own up direction). The inertia about the tether point follows from the parallel-axis theorem,
+\begin{equation}
+J=J_c+M\left(\|\rho_c\|^2I_3-\rho_c\rho_c^T\right)=\mathrm{diag}(0.02900,\,0.02910,\,0.04400)\ \mathrm{kg\,m^2}.
+\label{eq:Jattach}
+\end{equation}
+All runs start with $R_0=\mathrm{diag}(1,-1,-1)$, a rotation by $\pi$ about $e_1$: the drone is upside down. Then $R_0\rho_c=(0,0,0.05)\,$m, so the centre of mass lies $5\,$cm \emph{below} the tether point and the drone hangs stably, belly up.
+
+\subsection{Parameters}
+Table~\ref{tab:params} collects the parameters. The cable values describe a $5\,$mm copper/Kevlar cable: axial rigidity $EA=10^5\,$N, linear density $\mu=0.025\,$kg/m and bending stiffness $EI=0.03\,\mathrm{N\,m^2}$. Two strain thresholds are used only as flags, not in the dynamics: the copper conductors are taken to yield at $\varepsilon=0.15\,\%$ (that is, $150\,$N at this $EA$), and the Kevlar member to break at $2.5\,\%$. Both are assumed typical values, not measured properties of a specific cable. The drag coefficients and areas are estimates.
+
+\begin{table}[t]
+\centering\small\singlespacing
+\caption{Parameters used in all runs (code: \texttt{ParamsT} in \texttt{lgvi\_tether.py}).}
+\label{tab:params}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llll@{}}
+\toprule
+Symbol & Meaning & Value & Source\\
+\midrule
+$L,\ b,\ d,\ k_d$ & cable length, straight run, drum radius, drum mass & $100\,$m, $0.5\,$m, $0.5\,$m, $1\,$kg & \cite{lee2011}\\
+$\mu$ & mass per unstretched length & $0.025\,$kg/m & \cite{lee2011}\\
+$EA,\ EI$ & axial and bending rigidity & $10^5\,$N, $0.03\,\mathrm{N\,m^2}$ & chosen\\
+$D$ & cable diameter (drag only) & $5\,$mm & chosen\\
+$M,\ J$ & drone mass, inertia about tether point & Eq.~\eqref{eq:Jattach} & \cite{px4models}\\
+$\rho_c$ & tether point to CoM (FRD) & $(0,0,-0.05)\,$m & chosen\\
+$\zeta_1,\ C_a$ & damping ratio of mode 1, damper coefficient & $2\,\%$, $58.63\,$N\,s & Sec.~\ref{sec:kv}\\
+$\rho_a$ & air density (damped runs only) & $1.2\,\mathrm{kg/m^3}$ & standard\\
+$C_n,\ C_t$ & cable normal and tangential drag & $1.2$, $0.02$ & \cite{hoerner1965}, estimate\\
+$C_D,\ A$ & airframe drag coefficient, areas (body $x,y,z$) & $1$, $(0.06,0.06,0.13)\,\mathrm{m^2}$ & estimate\\
+$c_r$ & rotational drag coefficient & $10^{-4}\,\mathrm{N\,m\,s^2}$ & estimate\\
+$N,\ h$ & number of elements, time step & $20$, $10^{-4}\,$s & chosen\\
+$g$ & gravity & $9.81\,\mathrm{m/s^2}$ & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Cable kinematics on a moving domain}
+\label{sec:kinematics}
+\subsection{Cubic Hermite elements}
+The deployed cable is divided into $N$ elements of equal unstretched length
+\begin{equation}
+\ell=\frac{L-s_p}{N}.
+\label{eq:ell}
+\end{equation}
+Element $a$ ($a=0,\dots,N-1$) covers $\sbar\in[s_p+a\ell,\ s_p+(a+1)\ell]$, with local coordinate $\zeta\in[0,1]$:
+\begin{equation}
+\sbar=s_p+(a+\zeta)\,\ell .
+\label{eq:zeta}
+\end{equation}
+Each node $a=0,\dots,N$ carries a position $q_a\in\mathbb R^3$ and a tangent $d_a\in\mathbb R^3$, where $d_a$ is the derivative of position with respect to \emph{unstretched} arc length, so $\|d_a\|=1+\varepsilon$ at the node. The position inside element $a$ is the cubic Hermite interpolant (Fig.~\ref{fig:element})
+\begin{equation}
+r(\zeta)=H_{00}(\zeta)\,q_a+\ell H_{10}(\zeta)\,d_a+H_{01}(\zeta)\,q_{a+1}+\ell H_{11}(\zeta)\,d_{a+1},
+\label{eq:hermite}
+\end{equation}
+\begin{equation}
+H_{00}=2\zeta^3-3\zeta^2+1,\quad H_{10}=\zeta^3-2\zeta^2+\zeta,\quad H_{01}=-2\zeta^3+3\zeta^2,\quad H_{11}=\zeta^3-\zeta^2 .
+\nonumber
+\end{equation}
+The factor $\ell$ appears because $d_a$ is a derivative with respect to $\sbar$, while the Hermite polynomials interpolate derivatives with respect to $\zeta=(\sbar-s_p)/\ell-a$. Since neighbouring elements share both $q_a$ and $d_a$, the cable is $C^1$ and its curvature is defined inside every element. This choice of nodal unknowns is the same as that of the cable elements of the absolute nodal coordinate formulation~\cite{gerstmayr2006}.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.62\linewidth]{figures/fig_element.pdf}
+\caption{One cubic Hermite element. The nodes carry positions $q_a$ and tangents $d_a$. All integrals over the element use the five Gauss points shown.}
+\label{fig:element}
+\end{figure}
+
+A prime denotes $\partial/\partial\sbar$. Since $\partial\zeta/\partial\sbar=1/\ell$, the strain and curvature are
+\begin{equation}
+r'=\frac{1}{\ell}\frac{\partial r}{\partial\zeta},\quad r''=\frac{1}{\ell^2}\frac{\partial^2 r}{\partial\zeta^2},\qquad
+\varepsilon=\|r'\|-1,\qquad \kappa=\frac{\|r'\times r''\|}{\|r'\|^3}.
+\label{eq:strain}
+\end{equation}
+The curvature formula is exact for any parametrization, so bending is measured correctly even when the cable is stretched. All integrals along the cable are evaluated with five-point Gauss--Legendre quadrature per element, at the points $\zeta_g$ with weights $w_g$ ($\sum_g w_g=1$):
+\begin{equation}
+\int_{s_p}^{L} f\,d\sbar\ \approx\ \sum_{a=0}^{N-1}\sum_{g=1}^{5} w_g\,\ell\, f(a,\zeta_g).
+\label{eq:quad}
+\end{equation}
+
+\subsection{Boundary conditions}
+At the guide way the position is fixed, $q_0=0$, while the tangent $d_0$ is free: the cable may leave the guide way in any direction, and no bending moment is transmitted (a pin). At the drone end, $q_N$ is the tether point, and $d_N$ is free, so the attachment is also a pin; the tether transmits force but no moment.
+
+\subsection{Material velocity}
+Because the element length $\ell$ and the start of the deployed domain $s_p$ change with time, a fixed material point $\sbar$ does not keep a fixed local coordinate $\zeta$. The kinetic energy must use the velocity of material points, $v=\partial r/\partial t|_{\sbar}$. Differentiating Eq.~\eqref{eq:zeta} at fixed $\sbar$, using $\dot\ell=-\dot s_p/N$ from Eq.~\eqref{eq:ell}, gives
+\begin{equation}
+\dot\zeta\big|_{\sbar}=-\frac{\dot s_p}{\ell}-\frac{(\sbar-s_p)\,\dot\ell}{\ell^2}
+=-\Bigl(1-\frac{a+\zeta}{N}\Bigr)\frac{\dot s_p}{\ell}.
+\label{eq:zetadot}
+\end{equation}
+Equation~\eqref{eq:hermite} depends on time through the nodal values, through $\ell$ in front of the tangent terms, and through $\zeta$. The chain rule therefore gives
+\begin{equation}
+v=\underbrace{H_{00}\dot q_a+\ell H_{10}\dot d_a+H_{01}\dot q_{a+1}+\ell H_{11}\dot d_{a+1}}_{\text{nodal motion}}
++\underbrace{\dot\ell\,\bigl(H_{10}d_a+H_{11}d_{a+1}\bigr)}_{\text{element length change}}
++\underbrace{\frac{\partial r}{\partial\zeta}\,\dot\zeta\big|_{\sbar}}_{\text{material flow}} .
+\label{eq:matvel}
+\end{equation}
+Two checks confirm Eq.~\eqref{eq:matvel}. At the guide way ($a=0$, $\zeta=0$) only $H_{10}'(0)=1$ survives in $\partial r/\partial\zeta$, and $q_0$ is fixed, so $v=\ell d_0\cdot(-\dot s_p/\ell)=-\dot s_p\,d_0$: cable leaves the guide way at speed $-\dot s_p$ along its tangent. At the drone end ($a=N-1$, $\zeta=1$) the factor in Eq.~\eqref{eq:zetadot} vanishes, so the last material point moves with the tether point, as it must. For linear elements Eq.~\eqref{eq:matvel} reduces to the convective velocity used in~\cite{lee2011}.
+
+\section{The continuous Lagrangian}
+\label{sec:lagrangian}
+The configuration is
+\begin{equation}
+g=(s_p;\ q_0,\dots,q_N;\ d_0,\dots,d_N;\ R)\in G=\mathbb R\times(\mathbb R^3)^{N+1}\times(\mathbb R^3)^{N+1}\times\mathrm{SO}(3),
+\label{eq:config}
+\end{equation}
+with the constraint $q_0=0$. The Lagrangian is $\mathcal L=T-V$. This section lists each part.
+
+\subsection{Kinetic energy}
+\paragraph{Reel.} All cable on the reel side (length $s_p$) and the drum (equivalent mass $k_d$) move at speed $|\dot s_p|$, which gives~\cite{lee2011}
+\begin{equation}
+T_r=\tfrac12\,(\mu s_p+k_d)\,\dot s_p^2 .
+\label{eq:Tr}
+\end{equation}
+\paragraph{Deployed cable.} With the material velocity of Eq.~\eqref{eq:matvel},
+\begin{equation}
+T_c=\int_{s_p}^{L}\tfrac12\,\mu\,\|v\|^2\,d\sbar .
+\label{eq:Tc}
+\end{equation}
+$T_c$ is quadratic in $(\dot s_p,\dot q,\dot d)$, with coefficients that depend on $(s_p,q,d)$. The mass is kept consistent, not lumped.
+\paragraph{Drone.} The centre of mass is at $x_c=q_N+R\rho_c$, with velocity $\dot x_c=\dot q_N+R\hatmap{\Omega}\rho_c$. Then
+\begin{equation}
+T_b=\tfrac12M\|\dot x_c\|^2+\tfrac12\Omega^TJ_c\Omega
+=\tfrac12M\|\dot q_N\|^2+M\,\dot q_N\cdot R(\Omega\times\rho_c)+\tfrac12\Omega^TJ\Omega ,
+\label{eq:Tb}
+\end{equation}
+where the term $\tfrac12M\|\Omega\times\rho_c\|^2$ has been absorbed into the inertia $J$ of Eq.~\eqref{eq:Jattach} about the tether point. The middle term couples the translation of the tether point to the rotation of the drone. The rotation is about the tether point, not the centre of mass, and this term carries that offset.
+
+\subsection{Potential energy}
+\label{sec:potential}
+\paragraph{Reel side.} The gravitational energy of the cable on the drum and in the straight run is taken from~\cite{lee2011}. With the drum axis at $r_d=(-d,0,-b)$,
+\begin{equation}
+V_r=-\mu g\Bigl[(s_p-b)\,r_{d,3}+d^2\Bigl(\cos\frac{s_p-b}{d}-1\Bigr)\Bigr]+\frac{EI}{2d^2}\,(s_p-b).
+\label{eq:Vr}
+\end{equation}
+The last term is new. The cable wound on the drum has curvature $1/d$ and therefore stores bending energy $\tfrac12EI/d^2$ per unit length; without this term, winding curved cable onto the drum would cost no energy, and the bending energy of the cable reeled in would simply disappear from the balance.
+\paragraph{Gravity of the deployed cable and of the drone.}
+\begin{equation}
+V_{gc}=-\int_{s_p}^{L}\mu g\,e_3\cdot r\,d\sbar,\qquad V_b=-Mg\,e_3\cdot(q_N+R\rho_c).
+\label{eq:Vg}
+\end{equation}
+\paragraph{Bending.} Kirchhoff bending energy with the exact curvature of Eq.~\eqref{eq:strain}, per unit unstretched length:
+\begin{equation}
+V_{\rm bend}=\int_{s_p}^{L}\tfrac12\,EI\,\kappa^2\,d\sbar .
+\label{eq:Vbend}
+\end{equation}
+\paragraph{Axial energy: tension-only cable.} A cable cannot carry compression: when it is shortened it goes slack and buckles. The axial force is therefore $N=EA\pos{\varepsilon}$ with $\pos{x}=\max(x,0)$, and the strain energy per unit length is $\tfrac12EA\pos{\varepsilon}^2$. Slack elements keep their mass and their bending stiffness, but carry no axial force. When a slack span pulls straight, the force jumps from zero, which is how snap loads arise in cables~\cite{huang1993}. The law has a kink at $\varepsilon=0$. Newton's method (Sec.~\ref{sec:newton}) needs a differentiable residual, so the kink is rounded over a strain width $w=5\times10^{-7}$:
+\begin{equation}
+\psi'(\varepsilon)=\tfrac12EA\Bigl(\varepsilon+\sqrt{\varepsilon^2+w^2}\Bigr),\qquad
+\psi(\varepsilon)=\frac{EA}{4}\Bigl[\varepsilon^2+\varepsilon\sqrt{\varepsilon^2+w^2}+w^2\,\mathrm{arcsinh}\frac{\varepsilon}{w}\Bigr],
+\label{eq:psi}
+\end{equation}
+\begin{equation}
+V_{\rm ax}=\int_{s_p}^{L}\psi(\varepsilon)\,d\sbar .
+\label{eq:Vax}
+\end{equation}
+Differentiating $\psi$ confirms that $\psi'$ is as stated: the derivative of $\varepsilon\sqrt{\varepsilon^2+w^2}+w^2\mathrm{arcsinh}(\varepsilon/w)$ is $2\sqrt{\varepsilon^2+w^2}$. Also $\psi(0)=0$, and $\psi'\to EA\,\varepsilon$ for $\varepsilon\gg w$ and $\psi'\to0$ for $\varepsilon\ll-w$. The rounding changes the force by at most $EA\,w/2=0.025\,$N (Fig.~\ref{fig:constitutive}a).
+
+\paragraph{Lagrangian.} Collecting terms,
+\begin{equation}
+\mathcal L(g,\dot g)=T_r+T_c+T_b-\bigl(V_r+V_{gc}+V_b\bigr)-V_{\rm bend}-V_{\rm ax}.
+\label{eq:lagrangian}
+\end{equation}
+Without the non-conservative forces of Sec.~\ref{sec:nc}, the motion makes the action $\int\mathcal L\,dt$ stationary (Hamilton's principle). With them, it satisfies the Lagrange--d'Alembert principle
+\begin{equation}
+\delta\int_0^T\mathcal L\,dt+\int_0^T Q\cdot\delta g\,dt=0,
+\label{eq:LdA}
+\end{equation}
+where $Q\cdot\delta g$ is the virtual work of the non-conservative forces. For a force field acting on material points, $Q$ is obtained by differentiating that virtual work, as Sec.~\ref{sec:forcing} describes. On $\mathrm{SO}(3)$ the variation is $\delta R=R\hatmap{\eta}$ with $\eta\in\mathbb R^3$, so the rotational part of $Q$ is a moment in the body frame.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_constitutive.pdf}
+\caption{(a) The smoothed tension-only law of Eq.~\eqref{eq:psi}, shown near the kink. (b) The clamped Kelvin--Voigt force of Eq.~\eqref{eq:kv} at two strains: the total force never becomes negative. (c) One time step in which the cable goes from slack ($G_0<0$) to taut ($G_1>0$). The discrete gradient uses the secant slope $N_{\rm alg}$, whose work equals the exact change of stored energy. The midpoint rule uses the tangent slope at the midpoint, which here is $44\,\%$ too small.}
+\label{fig:constitutive}
+\end{figure}
+
+\section{Non-conservative forces}
+\label{sec:nc}
+Damping and drag are switched on together in the ``damped'' runs and are absent in the ``undamped'' runs. The reel forces of Sec.~\ref{sec:reelforce} act in both.
+
+\subsection{Reel: Carnot loss and motor torque}
+\label{sec:reelforce}
+Following~\cite{lee2011}, two generalized forces act on $s_p$. A motor torque $u$ on the drum gives $u/d$; positive $u$ winds cable in. The paper also introduces a Carnot-type loss at the guide way, where cable with strain $\varepsilon_p$ meets cable on the reel side, which is taken as unstretched:
+\begin{equation}
+Q_C=-\tfrac12\bigl(\mu\dot s_p^2+EA\bigr)\pos{\varepsilon_p}^2,\qquad \varepsilon_p=\|d_0\|-1 .
+\label{eq:carnot}
+\end{equation}
+Two details differ from the paper. Here $\varepsilon_p$ is the strain at the guide-way node, measured by the nodal tangent $d_0$ of the cubic element; the paper uses the strain of the first linear element. The clamp $\pos{\cdot}$ is also new: a slack cable meeting the reel loses nothing. The sign of $Q_C$ is fixed. It removes energy when cable is retrieved ($\dot s_p>0$) but \emph{adds} energy when cable pays out ($\dot s_p<0$). Section~\ref{sec:limits} shows that this matters at the end of case~2.
+
+\subsection{Kelvin--Voigt axial damping}
+\label{sec:kv}
+Internal friction in a cable makes its axial force depend on strain rate. The simplest model is a Kelvin--Voigt element, a spring and a dashpot in parallel: $N=EA\varepsilon+C_a\dot\varepsilon$. A cable cannot push, so the total force is clamped at zero, and it is zero while slack:
+\begin{equation}
+N_{\rm tot}=\begin{cases}\max\bigl(EA\,\varepsilon+C_a\dot\varepsilon,\ 0\bigr), & \varepsilon>0,\\ 0, & \varepsilon\le0.\end{cases}
+\label{eq:kv}
+\end{equation}
+In the code both switches are smoothed, over the strain width $w$ and over a force width $N_w=0.05\,$N:
+\begin{equation}
+N_{\rm tot}=\chi(\varepsilon)\,\sigma\bigl(EA\,\varepsilon+C_a\dot\varepsilon\bigr),\qquad
+\chi(\varepsilon)=\tfrac12\Bigl(1+\tanh\frac{\varepsilon}{w}\Bigr),\qquad
+\sigma(x)=\tfrac12\Bigl(x+\sqrt{x^2+N_w^2}\Bigr).
+\label{eq:kvsmooth}
+\end{equation}
+The elastic part is already in $V_{\rm ax}$. The damper therefore contributes only the excess force
+\begin{equation}
+N_d=N_{\rm tot}-\psi'(\varepsilon),
+\label{eq:Nd}
+\end{equation}
+whose virtual work is $-\int N_d\,\delta\varepsilon\,d\sbar$ and whose power is $P_{\rm kv}=-\int N_d\,\dot\varepsilon\,d\sbar$. This power is never positive. While taut and unclamped, $N_d=C_a\dot\varepsilon$ and $P_{\rm kv}=-\int C_a\dot\varepsilon^2\,d\sbar$. While clamped, $N_d=-\psi'(\varepsilon)\le0$ and $\dot\varepsilon<-EA\varepsilon/C_a<0$, so $N_d\dot\varepsilon\ge0$. While slack, both forces vanish.
+
+\paragraph{Choice of $C_a$.} The target is $\zeta_1=2\,\%$ in the first axial mode of $10\,$m of deployed cable carrying the drone. That system is a bar fixed at one end with a tip mass $M$ at the other, whose frequencies satisfy~\cite{rao2007}
+\begin{equation}
+x\tan x=\frac{\mu L_d}{M},\qquad \omega_n=\frac{x_n}{L_d}\sqrt{\frac{EA}{\mu}},
+\label{eq:axialmode}
+\end{equation}
+with $L_d=10\,$m. Here $\mu L_d/M=0.1211$, which gives $x_1=0.3411$ and $\omega_1=68.23\,$rad/s ($c=\sqrt{EA/\mu}=2000\,$m/s). This is close to the spring--mass estimate $\sqrt{EA/(L_dM)}=69.6\,$rad/s, because the cable is light compared with the drone. For a Kelvin--Voigt material the damping is stiffness-proportional, and mode $n$ has damping ratio $\zeta_n=C_a\omega_n/(2EA)$~\cite{chopra2012}. Hence
+\begin{equation}
+C_a=\frac{2\zeta_1EA}{\omega_1}=58.63\ \mathrm{N\,s}.
+\label{eq:Ca}
+\end{equation}
+Two consequences follow. Higher axial modes are much more strongly damped: $x_2=3.180$, $\omega_2=636\,$rad/s, and $\zeta_2=18.6\,\%$. And because $C_a$ is fixed while $\omega_1$ changes with deployed length, $\zeta_1$ differs from $2\,\%$ when the deployed length is not $10\,$m.
+
+\subsection{Aerodynamic drag}
+\label{sec:drag}
+\paragraph{Cable.} The air is still. At each material point the velocity $v$ is split along the unit tangent $t=r'/\|r'\|$ into $v_t=(v\cdot t)\,t$ and $v_n=v-v_t$. Drag on a slender cylinder is written in the Morison quadratic form~\cite{morison1950,choo1973}, with normal drag on the projected diameter and tangential skin friction on the circumference:
+\begin{equation}
+f_c=-\tfrac12\rho_a\Bigl[C_nD\,|v_n|\,v_n+C_t\,\pi D\,|v_t|\,v_t\Bigr]\,\|r'\|\qquad\text{per unit unstretched length}.
+\label{eq:cabledrag}
+\end{equation}
+The factor $\|r'\|$ converts force per stretched length into force per unstretched length. $C_n=1.2$ is the subcritical drag coefficient of a circular cylinder~\cite{hoerner1965}, and $C_t=0.02$ is an estimate. Every magnitude $|v|$ is regularized as $\sqrt{v\cdot v+v_{\rm reg}^2}$ with $v_{\rm reg}=10^{-6}\,$m/s, so the force is differentiable at rest.
+\paragraph{Airframe.} The drag force acts at the centre of mass and is computed per body axis, with projected areas $A=(A_x,A_y,A_z)$:
+\begin{equation}
+F_b=R\Bigl[-\tfrac12\rho_aC_D\,|v_b|\,(A\odot v_b)\Bigr],\qquad v_b=R^T\dot x_c ,
+\label{eq:bodydrag}
+\end{equation}
+where $\odot$ is the componentwise product. A rotational drag torque in the body frame damps tumbling:
+\begin{equation}
+\tau_b=-c_r\,|\Omega|\,\Omega .
+\label{eq:bodytorque}
+\end{equation}
+The virtual work of the airframe forces is $F_b\cdot\delta x_c+\tau_b\cdot\eta$, with $\delta x_c=\delta q_N+R\hatmap{\eta}\rho_c$. They therefore exert the moment $\rho_c\times R^TF_b+\tau_b$ on the attitude coordinates.
+
+\section{Time discretization: the Lie group variational integrator}
+\label{sec:lgvi}
+\subsection{Discrete configuration and update}
+Time is divided into steps of length $h$. Each step is written as a group update $g_{k+1}=g_kf_k$ with
+\begin{equation}
+s_{k+1}=s_k+\Delta s_k,\quad q_{k+1}=q_k+\Delta q_k,\quad d_{k+1}=d_k+\Delta d_k,\quad R_{k+1}=R_kF_k,\quad F_k\in\mathrm{SO}(3).
+\label{eq:update}
+\end{equation}
+The relative rotation is parametrized by the Cayley transform~\cite{lee2011},
+\begin{equation}
+F_k=\mathrm{cay}(c_k)=(I_3+\hatmap{c}_k)(I_3-\hatmap{c}_k)^{-1},\qquad c_k\in\mathbb R^3,
+\label{eq:cayley}
+\end{equation}
+which is an exact rotation matrix for every $c_k$. The attitude therefore stays on $\mathrm{SO}(3)$ up to round-off, and no re-orthogonalization is needed. Since $F_k\approx I_3+2\hatmap{c}_k$, the body angular velocity over the step is $\Omega\approx2c_k/h$.
+
+\subsection{Discrete kinetic energy}
+Each velocity is replaced by an increment divided by $h$. For the translational and reel terms this is direct. The rotational term needs the identity below. With $F=\exp(h\hatmap{\Omega})=I_3+h\hatmap{\Omega}+\tfrac12h^2\hatmap{\Omega}^2+O(h^3)$, the nonstandard inertia matrix $J_d=\tfrac12\tr(J)I_3-J$, and $\hatmap{\Omega}^2=\Omega\Omega^T-\|\Omega\|^2I_3$,
+\begin{equation}
+\tr\bigl(\hatmap{\Omega}^2J_d\bigr)=\Omega^TJ_d\Omega-\|\Omega\|^2\tr J_d
+=\Bigl(\tfrac12\tr J\,\|\Omega\|^2-\Omega^TJ\Omega\Bigr)-\tfrac12\tr J\,\|\Omega\|^2=-\Omega^TJ\Omega .
+\label{eq:Jdidentity}
+\end{equation}
+Since $\tr(\hatmap{\Omega}J_d)=0$, this gives $\tr[(I_3-F)J_d]/h^2=\tfrac12\Omega^TJ\Omega+O(h)$. The coupling term of Eq.~\eqref{eq:Tb} uses $R(\Omega\times\rho_c)\approx R(F-I_3)\rho_c/h$. The discrete kinetic energy is
+\begin{multline}
+T_d(g_k,f_k)=\frac{(\mu s_k+k_d)\,\Delta s_k^2}{2h^2}+T_c\Bigl(s_k,q_k,d_k;\frac{\Delta s_k}{h},\frac{\Delta q_k}{h},\frac{\Delta d_k}{h}\Bigr)\\
++\frac{M\|\Delta q_{N,k}\|^2}{2h^2}+\frac{M}{h^2}\,\Delta q_{N,k}\cdot R_k(F_k-I_3)\rho_c+\frac{\tr[(I_3-F_k)J_d]}{h^2},
+\label{eq:Td}
+\end{multline}
+where $T_c(\cdot;\cdot)$ is Eq.~\eqref{eq:Tc} evaluated with the material velocity of Eq.~\eqref{eq:matvel}, with configuration-dependent coefficients frozen at step $k$. This is the paper's construction~\cite{lee2011}, with $T_c$ replaced by its Hermite-element version.
+
+\subsection{Discrete Lagrangian}
+The potential terms are approximated in time differently, according to their stiffness:
+\begin{equation}
+L_d(g_k,f_k)=h\,T_d-\frac h2\bigl[V_g(g_k)+V_g(g_{k+1})\bigr]-h\,V_{\rm bend}\bigl(g_{k+\frac12}\bigr),
+\qquad V_g=V_r+V_{gc}+V_b,
+\label{eq:Ld}
+\end{equation}
+where $g_{k+\frac12}=(s_k+\tfrac12\Delta s_k,\ q_k+\tfrac12\Delta q_k,\ d_k+\tfrac12\Delta d_k)$. Gravity is smooth and soft, so the trapezoidal rule of the paper is kept for it. Bending is stiff, so it is evaluated at the midpoint, which keeps the scheme stable for stiff linear modes at a step that does not resolve them. (In the second stage of this work, with $EA=10^5\,$N, the paper's trapezoidal rule needed $h$ of about $15$--$20\,\mu$s, while the midpoint rule was stable at $0.5\,$ms.) The axial energy $V_{\rm ax}$ is \emph{not} in $L_d$. It enters through the discrete gradient of Sec.~\ref{sec:dg}.
+
+\subsection{Forced discrete Euler--Lagrange equations}
+\label{sec:del}
+The discrete version of Eq.~\eqref{eq:LdA} is the discrete Lagrange--d'Alembert principle~\cite{marsden2001},
+\begin{equation}
+\delta\sum_k L_d(g_k,f_k)+\sum_k\Bigl[F_k^-\cdot\delta g_k+F_k^+\cdot\delta g_{k+1}\Bigr]=0,
+\label{eq:dLdA}
+\end{equation}
+where $F_k^\mp$ are discrete generalized forces, assigned to the two ends of step $k$ (Sec.~\ref{sec:forcing}). Write $x$ for any one of the vector coordinates $s_p,q_a,d_a$, and define the partial derivatives of $L_d$ with respect to the configuration at fixed increment, and with respect to the increment:
+\begin{equation}
+A_x=\frac{\partial L_d}{\partial x_k}\Big|_{\Delta x_k},\qquad B_x=\frac{\partial L_d}{\partial\Delta x_k}\Big|_{x_k}.
+\label{eq:AB}
+\end{equation}
+Since $x_{k+1}=x_k+\Delta x_k$, the derivatives with respect to the two end points are $D_{x_k}L_d=A_x-B_x$ and $D_{x_{k+1}}L_d=B_x$. For the attitude, variations are left-trivialized: $R_k\to R_k(I_3+\hatmap{\eta})$ and $F_k\to F_k(I_3+\hatmap{\xi})$, with
+\begin{equation}
+\nu=\frac{\partial}{\partial\eta}L_d\bigl(R_k(I_3+\hatmap{\eta}),F_k\bigr)\Big|_0,\qquad
+\lambda=\frac{\partial}{\partial\xi}L_d\bigl(R_k,F_k(I_3+\hatmap{\xi})\bigr)\Big|_0 .
+\label{eq:nulambda}
+\end{equation}
+Varying $R_k$ with $R_{k+1}=R_kF_k$ held fixed changes $F_k$ to $(I_3-\hatmap{\eta})F_k=F_k(I_3-\widehat{F_k^T\eta})$. The derivative of $L_d$ along $\eta$ is therefore $\nu\cdot\eta-\lambda\cdot F_k^T\eta=(\nu-F_k\lambda)\cdot\eta$. Introducing the discrete momenta $p_{x,k}$ and the body-frame angular momentum $\pi_k$, Eq.~\eqref{eq:dLdA} becomes the position--momentum form of the forced discrete Euler--Lagrange equations:
+\begin{align}
+0&=p_{x,k}+A_x-B_x+F^-_{x,k}, & p_{x,k+1}&=B_x+F^+_{x,k},\label{eq:delx}\\
+0&=\pi_k+\nu-F_k\lambda+F^-_{R,k}, & \pi_{k+1}&=\lambda+F^+_{R,k}.\label{eq:delR}
+\end{align}
+The left-hand equations are implicit in $f_k=(\Delta s_k,\Delta q_k,\Delta d_k,c_k)$ and are solved by Newton's method (Sec.~\ref{sec:newton}). The right-hand equations are explicit updates of the momenta. In the paper, these derivatives are written out by hand~\cite{lee2011}. In this code $A_x$, $B_x$, $\nu$ and $\lambda$ are computed by automatic differentiation of the single function $L_d$ in JAX~\cite{jax2018}. The derivative code therefore always matches Eq.~\eqref{eq:Ld}, whatever terms the Lagrangian contains.
+
+\subsection{Initial momenta and energy diagnostics}
+The initial momenta are taken from the continuous Legendre transform, $p=\partial T/\partial\dot g$ at the initial velocities. Energies reported later are computed the other way round: at every saved step the linear system $\partial T/\partial\dot g=p_k$ is solved for the velocities, and $E_k=T+V$ is evaluated with the continuous expressions. Here $V$ includes $V_{\rm ax}$ of Eq.~\eqref{eq:Vax}.
+
+\section{Terms added to the integrator}
+\label{sec:added}
+\subsection{Non-conservative forces in the discrete equations}
+\label{sec:forcing}
+The non-conservative forces of Sec.~\ref{sec:nc} are evaluated once per step, at the step midpoint, and then mapped to generalized forces at both ends of the step. The procedure for damping and drag is as follows.
+
+First, the material points at which the forces are sampled are fixed: they are the Gauss points of the midpoint mesh, $\sbar_{a,g}=s_{k+\frac12}+(a+\zeta_g)\,\ell_{k+\frac12}$. Second, each of the two configurations $g_k$ and $g_{k+1}$ is evaluated at these same material points: for configuration $g_j$ the local coordinate is $\zeta=(\sbar_{a,g}-s_j)/\ell_j-a$, from Eq.~\eqref{eq:zeta}. This gives $r_k,r'_k$ and $r_{k+1},r'_{k+1}$ at the same material points, and hence
+\begin{equation}
+\varepsilon_m=\tfrac12(\varepsilon_k+\varepsilon_{k+1}),\qquad \dot\varepsilon=\frac{\varepsilon_{k+1}-\varepsilon_k}{h},\qquad v=\frac{r_{k+1}-r_k}{h}.
+\label{eq:midfields}
+\end{equation}
+Sampling at fixed \emph{material} points matters when cable is paid out or retrieved. Comparing strains at fixed $\zeta$ instead would mix different material, and the difference would appear as a false strain rate. Third, the force fields $N_d$ (Eq.~\eqref{eq:Nd}), $f_c$ (Eq.~\eqref{eq:cabledrag}), $F_b$ and $\tau_b$ (Eqs.~\eqref{eq:bodydrag}--\eqref{eq:bodytorque}) are computed from Eq.~\eqref{eq:midfields}. For the airframe, $v_b$ uses the centre-of-mass increment over the step and the midpoint attitude $R_k\,\mathrm{cay}(c_k/2)$, and $\Omega=2c_k/h$. Fourth, with these fields held fixed, the virtual work
+\begin{equation}
+\mathcal W(g)=\sum_{a,g}w_g\,\ell_{k+\frac12}\Bigl[-N_d\,\varepsilon(g;\sbar_{a,g})+f_c\cdot r(g;\sbar_{a,g})\Bigr]+F_b\cdot\bigl(q_N+R(I_3+\hatmap{\eta})\rho_c\bigr)+\tau_b\cdot\eta
+\label{eq:virtualwork}
+\end{equation}
+is differentiated with respect to the configuration (and $\eta$ at $\eta=0$), at $g_k$ and at $g_{k+1}$:
+\begin{equation}
+F_k^-=\frac h2\,\nabla_g\mathcal W(g_k),\qquad F_k^+=\frac h2\,\nabla_g\mathcal W(g_{k+1}).
+\label{eq:Fpm}
+\end{equation}
+This is a midpoint-type quadrature of the forcing integral in Eq.~\eqref{eq:LdA}. Because the fields depend on the unknown increment, the Newton Jacobian includes their dependence on $f_k$. Within each Newton iteration, only the gradient in Eq.~\eqref{eq:Fpm} treats them as constants.
+
+The reel forces are applied entirely at the left end of the step, as in the reproduction of the paper: $F^-_{s,k}$ contains $h\,[Q_C+u/d]$, with $Q_C$ evaluated at $g_k$ and with $\dot s_p\approx\Delta s_k/h$.
+
+\subsection{Energy--momentum discrete gradient for the axial force}
+\label{sec:dg}
+\paragraph{Why it was needed.} During development, the axial energy was first placed in $L_d$ at the step midpoint, like bending. Undamped snap tests then grew without bound: the computed peak force reached about $8\times10^{6}\,$N, against a physically plausible $10^3\,$N. This happened even though the midpoint rule is stable for smooth stiff springs. The tension-only law is not smooth. Its stiffness jumps from $0$ to $EA$ at $\varepsilon=0$, and the cable crosses that point thousands of times per second. Figure~\ref{fig:constitutive}c shows one crossing within one step. The work done by the midpoint force, $\varphi'(G_m)\,\Delta G$, differs from the true change of stored energy, $\varphi(G_1)-\varphi(G_0)$. In the example shown the stored energy rises by $4.50\,$mJ/m, but the force does only $2.50\,$mJ/m of work, so $2.0\,$mJ/m of energy appears from nowhere. Errors of this kind accumulated over many switches. (These development runs were not saved; the figure quoted is from their console output at the time.)
+
+\paragraph{Construction.} Simo and Tarnow~\cite{simo1992} showed that elastodynamics conserves energy exactly in discrete time if the stress is evaluated as a secant of the stored energy with respect to a strain measure that is quadratic in the unknowns; Gonzalez~\cite{gonzalez1996} generalized the idea as the discrete gradient. The quadratic strain measure here is the Green strain,
+\begin{equation}
+G=\tfrac12\bigl(\|r'\|^2-1\bigr),\qquad \varepsilon=\sqrt{1+2G}-1,\qquad \varphi(G)=\psi\bigl(\sqrt{1+2G}-1\bigr),
+\label{eq:green}
+\end{equation}
+so that $V_{\rm ax}=\sum_{a,g}w_g\ell\,\varphi(G)$. For fixed $s_p$ and $\ell$, $r'$ is linear in $x=(q,d)$, so $G$ is quadratic in $x$. At every Gauss point the algorithmic force is the secant
+\begin{equation}
+N_{\rm alg}=\frac{\varphi(G_1)-\varphi(G_0)}{G_1-G_0},\qquad N_{\rm alg}=\varphi'\bigl(\tfrac12(G_0+G_1)\bigr)\ \text{if}\ |G_1-G_0|<10^{-11},
+\label{eq:Nalg}
+\end{equation}
+where $G_0,G_1$ are the Green strains at configurations $g_k$ and $g_{k+1}$, and $\varphi'(G)=\psi'(\varepsilon)/(1+\varepsilon)$. The fallback avoids $0/0$. With $\bar\varphi=\tfrac12(\varphi(G_0)+\varphi(G_1))$ fixed, define
+\begin{equation}
+\Phi(s,q,d)=\sum_{a,g}w_g\Bigl[\ell(s)\,\bar\varphi+\ell_{k+\frac12}\,N_{\rm alg}\,G(s,q,d)\Bigr],
+\label{eq:Phi}
+\end{equation}
+and let $\bar\nabla V_{\rm ax}=\nabla\Phi$ evaluated at the midpoint $g_{k+\frac12}$. This algorithmic gradient enters the discrete equations exactly like a force on both ends of the step:
+\begin{equation}
+F^-_{k}\ \mathrel{+}=\ -\frac h2\,\bar\nabla V_{\rm ax},\qquad F^+_{k}\ \mathrel{+}=\ -\frac h2\,\bar\nabla V_{\rm ax}.
+\label{eq:dgforce}
+\end{equation}
+
+\paragraph{Energy identity.} When $\Delta s_k=0$, $\ell$ is constant, so $\partial\Phi/\partial x=\sum w_g\ell N_{\rm alg}\,\partial G/\partial x$. Since $G$ is quadratic in $x$, its gradient at the midpoint is exact along the increment: $\partial G/\partial x(x_{k+\frac12})\cdot\Delta x=G_1-G_0$. Therefore
+\begin{equation}
+\bar\nabla V_{\rm ax}\cdot\Delta x=\sum_{a,g}w_g\,\ell\,N_{\rm alg}(G_1-G_0)=\sum_{a,g}w_g\,\ell\,\bigl[\varphi(G_1)-\varphi(G_0)\bigr]=V_{\rm ax}(g_{k+1})-V_{\rm ax}(g_k):
+\label{eq:dgidentity}
+\end{equation}
+the work of the algorithmic force over the step equals the change of stored axial energy exactly, \emph{whatever} the strain does inside the step, including a slack-to-taut switch. To see what this means for the whole system, consider a mass matrix $\mathsf M$ that does not depend on the configuration, with momenta $p_k=\mathsf M\Delta x/h+\tfrac h2\bar\nabla V$ and $p_{k+1}=\mathsf M\Delta x/h-\tfrac h2\bar\nabla V$ from Eqs.~\eqref{eq:delx} and~\eqref{eq:dgforce}. Then
+\begin{equation}
+\tfrac12p_{k+1}^T\mathsf M^{-1}p_{k+1}-\tfrac12p_k^T\mathsf M^{-1}p_k=\tfrac12(p_{k+1}+p_k)^T\mathsf M^{-1}(p_{k+1}-p_k)=-\bar\nabla V\cdot\Delta x ,
+\nonumber
+\end{equation}
+which exactly cancels Eq.~\eqref{eq:dgidentity}: the axial term creates no energy error. In the full model the cable mass depends on $s_p$, the drone rotates, and $\Delta s_k\ne0$ during pay-out. The identity is then not exact for the whole system, but the switching error of Fig.~\ref{fig:constitutive}c is removed.
+
+\paragraph{Angular momentum.} $G$ depends on $(q,d)$ only through $\|r'\|^2$. It is therefore unchanged when all $q_a$ and $d_a$ are rotated together about the origin, so $\nabla\Phi$ exerts no net moment: $\sum_a\bigl(q_a\times\partial\Phi/\partial q_a+d_a\times\partial\Phi/\partial d_a\bigr)=0$ at the midpoint. In the discrete angular momentum balance the two half-forces of Eq.~\eqref{eq:dgforce} act at $g_k$ and $g_{k+1}$, and their moments add up to $-h\sum_a(q_{a,k+\frac12}\times\partial\Phi/\partial q_a+\dots)=0$. The axial term therefore conserves angular momentum. Gravity and the reel are symmetric about $e_3$ only, so the conserved quantity in undamped runs is the component
+\begin{equation}
+\pi_3=e_3\cdot\Bigl[\sum_{a}\bigl(q_a\times p_{q_a}+d_a\times p_{d_a}\bigr)+R\,\pi\Bigr],
+\label{eq:pi3}
+\end{equation}
+which Sec.~\ref{sec:numerics} checks.
+
+\paragraph{What the scheme now is.} The kinetic, gravity and bending terms are still variational, through $L_d$. The axial term is not derived from a discrete Lagrangian, so the integrator as a whole is a Lie group \emph{energy--momentum} scheme rather than a strictly symplectic one. This trade was made deliberately, because the energy error at slack-to-taut switches had destroyed the snap-load results.
+
+\subsection{Work bookkeeping}
+\label{sec:work}
+To check energy in runs with damping, drag or a reel motor, the code accumulates the work of every non-conservative mechanism,
+\begin{equation}
+W_{\rm nc,k}=\sum_{j<k}\Bigl[(Q_C+u/d)\,\Delta s_j+h\,(P_{\rm kv}+P_{\rm cd}+P_{\rm bd})_j\Bigr],
+\label{eq:work}
+\end{equation}
+where each power is evaluated with the midpoint fields of Eq.~\eqref{eq:midfields}: $P_{\rm kv}=-\sum w\ell N_d\dot\varepsilon$, $P_{\rm cd}=\sum w\ell f_c\cdot v$, and $P_{\rm bd}=F_b\cdot\dot x_c+\tau_b\cdot\Omega$. The energy balance $E_k-E_0=W_{\rm nc,k}$ should hold up to integration error. The error $|E_k-E_0-W_{\rm nc,k}|$ is the main diagnostic in Sec.~\ref{sec:numerics}. It is a diagnostic, not a guarantee: the powers are evaluated with the same midpoint quadrature as the forces, and the forced scheme is not designed to make this balance exact.
+
+\section{Solving each time step}
+\label{sec:newton}
+\subsection{Unknowns and residual}
+The unknowns of one step are
+\begin{equation}
+X=(\Delta s_k;\ \Delta d_{0};\ \Delta q_1,\dots,\Delta q_N;\ \Delta d_1,\dots,\Delta d_N;\ c_k)\in\mathbb R^{127}\qquad(N=20),
+\label{eq:unknowns}
+\end{equation}
+with $\Delta s_k$ omitted (126 unknowns) when the reel is locked, and $\Delta q_0=0$. The residual $r(X)$ stacks the left-hand equations of Eqs.~\eqref{eq:delx}--\eqref{eq:delR}, including all forces of Sec.~\ref{sec:added}.
+
+\subsection{Newton iteration}
+The Jacobian $\partial r/\partial X$ is computed by forward-mode automatic differentiation of the residual, and factorized by LU decomposition. Building and factorizing it is the most expensive operation of a step, so a chord (modified Newton) strategy is used. The factorization is carried from step to step and rebuilt at the first step of every block of 20. Inside a step, counting iterations from 0, it is rebuilt before iteration 4 and before every iteration from 6 on, because an unchanged Jacobian converges poorly when the cable switches between slack and taut. Each Newton direction $\Delta X$ is followed by a backtracking line search~\cite{nocedal2006}: the step length $\alpha$ starts at $1$ and is halved while $\|r(X+\alpha\Delta X)\|>(1-10^{-4}\alpha)\,\|r(X)\|$ (or the residual is not finite), down to $\alpha=1/128$. This prevents the iteration from jumping across a slack/taut switch into the wrong branch. The iteration stops when $\max|\alpha\,\Delta X|\le10^{-12}$, or after 60 iterations. The initial guess is the previous step's increment.
+
+\subsection{Implementation}
+The model is written in JAX~\cite{jax2018} (version 0.11.2) with 64-bit floating point. One time step is a pure function; $\texttt{lax.scan}$ runs 100 steps (10\,ms) per compiled call, and the state is saved after each call. Over each 10\,ms interval the code also records the peak axial force (the largest $N_{\rm tot}$ over all Gauss points and steps), the largest and smallest strain, the largest Newton iteration count, and the last Newton correction. The six runs and the validation script ran as seven separate processes on the CPU (JAX\_PLATFORMS=cpu, single-threaded XLA) of a desktop computer with a 12-core AMD Ryzen 9 5900X. Each run took between 224 and 689\,s of wall time for 5--10\,s of simulated time, that is $5\times10^4$ to $10^5$ steps. These timings come from concurrent runs with different difficulty and are not a controlled benchmark.
+
+\section{Simulation cases}
+\label{sec:cases}
+The three cases follow the structure of the paper's examples~\cite{lee2011}: fixed length, deployment and retrieval. All three start from a straight, unstretched cable at rest along a unit direction $n$, $q_a=a\ell\,n$ and $d_a=n$, with the tether point given an initial velocity $0.5\,e_2\,$m/s (sideways, out of the $e_1$--$e_3$ plane), $\Omega=0$ and $R_0=\mathrm{diag}(1,-1,-1)$. Because the cable starts unstretched, the first instants are a drop under gravity until the cable takes the load. Table~\ref{tab:cases} gives the differences.
+
+\begin{table}[t]
+\centering\small\singlespacing
+\caption{Simulation cases. A run stops at the end time, when the deployed length falls below $1\,$m (retrieved), or when $s_p<2\,$m (cable ran out).}
+\label{tab:cases}
+\begin{tabular}{@{}lllllll@{}}
+\toprule
+Case & $s_p(0)$ & deployed & direction $n$ & reel & torque $u$ & end time\\
+\midrule
+1 fixed tether & $90\,$m & $10\,$m & $e_1$ (horizontal) & locked & -- & $10\,$s\\
+2 free fall & $99\,$m & $1\,$m & $e_1$ (horizontal) & free & $0$ & $8\,$s\\
+3 retrieval & $90\,$m & $10\,$m & $15^\circ$ from vertical & free & $13.5\,$N\,m & $10\,$s\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+In case 3 the motor torque must exceed the torque needed to hold the hanging load, $(Mg+\mu L_dg)\,d=(20.25+2.45)\times0.5=11.35\,$N\,m; $u=13.5\,$N\,m leaves about $2.1\,$N\,m to accelerate retrieval.
+
+\section{Validation}
+\label{sec:validation}
+Two tests check the model against independent results. Both use $10\,$m of vertical cable with the reel locked and the drone hanging inverted.
+
+\subsection{Damping test}
+The cable is started at its static equilibrium under the drone's and its own weight, with the tether point given a downward velocity of $0.05\,$m/s. The vertical oscillation of the tether point (Fig.~\ref{fig:valdamp}) has frequency $68.17\,$rad/s, against $\omega_1=68.23\,$rad/s from Eq.~\eqref{eq:axialmode}. The logarithmic decrement over six periods gives $\zeta=2.07\,\%$, against the design value $2\,\%$. This confirms that the damper of Eq.~\eqref{eq:kvsmooth}, applied through Eq.~\eqref{eq:Fpm} at fixed material points, produces the intended modal damping. The small excess may come partly from air drag, which is also active in this test.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.75\linewidth]{figures/fig_validation_damping.pdf}
+\caption{Damping test: free axial vibration of $10\,$m of cable carrying the drone, about the static stretch. Dots: positive peaks used for the logarithmic decrement. Dashed: the fitted envelope.}
+\label{fig:valdamp}
+\end{figure}
+
+\subsection{Snap test}
+The cable is held straight and vertical but uniformly compressed to $9\,$m, which makes it slack. The drone and the cable fall freely until the cable becomes taut, then the load snaps on. This is the situation in which snap loads arise in practice~\cite{huang1993}. Two references are used.
+
+\paragraph{Massless-rope formula.} If the cable were massless and the drone fell $h_f=1\,$m before the cable became taut, energy conservation would give $Mg(h_f+\delta)=\tfrac12k\delta^2$ for a spring of stiffness $k=EA/L_d$. The peak force $T=k\delta$ would then be
+\begin{equation}
+T=Mg+\sqrt{(Mg)^2+2Mg\,k\,h_f}=657\,\mathrm N.
+\label{eq:dropformula}
+\end{equation}
+
+\paragraph{1D lumped-mass reference.} An independent program (\texttt{ref1d} in \texttt{validate\_tether.py}) models the vertical cable as 400 lumped masses joined by tension-only springs, with the same Kelvin--Voigt clamp as Eq.~\eqref{eq:kv} in damped runs. It is integrated by explicit symplectic Euler with a time step of $0.025$ of the wave transit time of one segment (and smaller when damping requires it), so that every slack-to-taut switch is resolved in time. Its energy drift over the undamped test is $0.054\,$J.
+
+\paragraph{Results.} Figure~\ref{fig:valsnap} compares the two models. Without damping, the 3D model's peak force is $1996\,$N at $0.486\,$s, against $2562\,$N at $0.470\,$s in the reference: $22\,\%$ lower and $16\,$ms later. The tether point's depth agrees within $20\,$mm through the drop and rebound. The massless-rope formula gives $657\,$N, a factor of three too low, because it ignores the cable's own mass. The falling cable carries momentum, and when it snaps taut a stress wave travels through it; the peak force comes from that wave front. Energy in the 3D model is conserved to $2.9\times10^{-9}\,$J over the test, which is direct evidence that the discrete gradient of Sec.~\ref{sec:dg} works through the switch. The remaining $22\,\%$ difference in the peak is plausibly a resolution effect: 20 cubic elements cannot represent a steep wave front as well as 400 lumped masses can. This was not tested by refining the 3D mesh.
+
+With damping, the peaks disagree completely: $621\,$N in the 3D model against $10541\,$N in the reference. The reason is physical, not a code error. A Kelvin--Voigt material produces force $C_a\dot\varepsilon$, and at a wave front the strain rate is roughly the impact velocity divided by the length over which the front is spread. With impact velocity $v=\sqrt{2gh_f}=4.43\,$m/s, the estimate $C_av/\Delta x$ gives $10388\,$N for the reference's segment length $\Delta x=0.025\,$m, and $519\,$N for the 3D element length $\Delta x=0.5\,$m. These match the two computed peaks closely. In a continuous Kelvin--Voigt bar the damper force at a sharp front is unbounded, so the damped snap peak is mesh-dependent by nature and has no converged value. The drone's motion, which depends on the impulse rather than on the peak, still agrees within $45\,$mm.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_validation_snap.pdf}
+\caption{Snap test: $10\,$m of vertical cable, initially $1\,$m slack. (a, b) Peak axial force in each $2\,$ms interval, 3D model against the 1D 400-mass reference and the massless-rope formula, Eq.~\eqref{eq:dropformula}; (b) is on a log scale. (c) Depth of the tether point.}
+\label{fig:valsnap}
+\end{figure}
+
+\section{Results}
+\label{sec:results}
+Table~\ref{tab:results} summarizes the six runs, and Fig.~\ref{fig:summary} compares the peak forces and the energy removed. Each case then has two figures: snapshots of the cable shape coloured by tension (Figs.~\ref{fig:c1snap}, \ref{fig:c2snap}, \ref{fig:c3snap}), and time histories of force, slack, energy, attitude and length (Figs.~\ref{fig:c1hist}, \ref{fig:c2hist}, \ref{fig:c3hist}). In the histories, ``peak force'' is the largest axial force anywhere in the cable within each $10\,$ms interval, including the damper force in damped runs. ``Slack share'' is the fraction of sample points along the cable where $\varepsilon\le0$.
+
+\begin{table}[t]
+\centering\small\singlespacing
+\caption{Results of the six runs. Peak force includes the damper force. Slack: share of cable length and time with $\varepsilon\le0$. Removed: energy taken out by the damper and the two drag mechanisms. Error: $\max_k|E_k-E_0-W_{\rm nc,k}|$. For case 2 the values in brackets are for the reliable window before the drum empties ($t\le6.4\,$s undamped, $t\le7.2\,$s damped; Sec.~\ref{sec:limits}).}
+\label{tab:results}
+\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llrrrrrrl@{}}
+\toprule
+Case & run & peak [N] & at [s] & $\max\varepsilon$ [\%] & slack [\%] & removed [J] & error [J] & ended\\
+\midrule
+1 & undamped & 1111 & 9.26 & 1.111 & 43.1 & -- & $2.2\times10^{-5}$ & 10\,s\\
+1 & damped & 72 & 1.75 & 0.072 & 0.08 & 176.8 & $1.6\times10^{-7}$ & 10\,s\\
+2 & undamped & 63 [50] & 6.53 & 0.063 & 1.3 & -- & $1.8\times10^{-2}$ [$8\times10^{-4}$] & ran out, 6.53\,s\\
+2 & damped & 107 [36] & 7.36 & 1.935 [0.081] & 7.0 & 2206 [1434] & 0.95 [$1\times10^{-3}$] & ran out, 7.37\,s\\
+3 & undamped & 161 & 5.10 & 0.161 & 3.4 & -- & $2.2\times10^{-2}$ & retrieved, 5.15\,s\\
+3 & damped & 44 & 0.04 & 0.044 & 0.10 & 8.4 & $4.7\times10^{-3}$ & retrieved, 5.22\,s\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_summary.pdf}
+\caption{(a) Largest cable force in each run; dashed line: copper yield ($150\,$N). (b) Energy removed by each mechanism in the damped runs. For case 2 the hatched part comes from the last $0.17\,$s before the drum empties, which is not reliable.}
+\label{fig:summary}
+\end{figure}
+
+\subsection{Case 1: fixed 10 m tether}
+The drone starts level with the guide way, $10\,$m out on a horizontal cable, and swings down. Without damping the motion is conservative: the energy budget error stays below $2.2\times10^{-5}\,$J over $10^5$ steps (on an initial energy of $15.7\,$J), and $\pi_3$ drifts by less than $10^{-9}$. The swing is not a clean pendulum, however. The drone overtakes the cable, the cable goes slack (on average $43\,\%$ of the cable length is slack), and every time it pulls straight again a snap load occurs (Fig.~\ref{fig:c1hist}a, c). The largest is $1111\,$N at $9.26\,$s, a strain of $1.11\,\%$. That is seven times the assumed copper yield strain and $44\,\%$ of the assumed Kevlar breaking strain, and 55 times the drone's weight. The snaps also tumble the drone: it turns up to $176^\circ$ from its hanging attitude (Fig.~\ref{fig:c1hist}g). The snapshots in Fig.~\ref{fig:c1snap} show the slack, curled cable.
+
+With damping and drag the picture changes completely. The peak force is $72\,$N at $1.75\,$s, below copper yield; the cable is slack only $0.08\,\%$ of the time; and the drone's swing decays. Drag removes $176.8\,$J in $10\,$s: $144.2\,$J by airframe drag and $32.6\,$J by cable drag. The axial damper removes only $0.015\,$J (Fig.~\ref{fig:c1hist}f). The interpretation is that the axial damper acts on the $68\,$rad/s stretching mode, which holds little energy, while the energy that drives slack and snaps is in the slow pendulum motion, which drag removes. Once that motion is damped, the cable stays taut and no snaps occur. The energy budget closes to $1.6\times10^{-7}\,$J, so the drop in energy is fully accounted for by the computed work of the forces.
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_case1_snapshots.pdf}
+\caption{Case 1 (fixed $10\,$m tether): cable shapes at nine instants, coloured by elastic tension, seen from the side ($e_1$--$e_3$ plane) and from the front ($e_2$--$e_3$ plane). The square is the guide way; dots are the drone's centre of mass, labelled with time in seconds.}
+\label{fig:c1snap}
+\end{figure}
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=0.86\linewidth]{figures/fig_case1_histories.pdf}
+\caption{Case 1 time histories. (a) Peak axial force per $10\,$ms (log scale), with copper yield and drone weight. (b) Slack share. (c, d) Elastic tension along the cable (vertical axis, guide way at 0 and drone at 1) against time; pale = slack. (e) Change of total energy (solid) and work of non-conservative forces (dotted): they coincide. (f) Energy removed by each mechanism in the damped run. (g) Tilt of the drone's body $z$ axis from hanging upright. (h) Stretched cable length.}
+\label{fig:c1hist}
+\end{figure}
+
+\subsection{Case 2: free fall off the reel}
+The drone starts on $1\,$m of horizontal cable with the reel free and no motor torque, so it falls and pulls cable off the drum. The cable is nearly vertical throughout (Fig.~\ref{fig:c2snap}; the horizontal axes are stretched). Without drag the deployed length reaches $98\,$m after $6.53\,$s, an average acceleration of about $4.5\,\mathrm{m/s^2}$, well below $g$, because the falling drone must also accelerate the drum and the cable on it (Eq.~\eqref{eq:Tr}). With drag it falls more slowly: the deployed length is $93\,$m at $7.2\,$s, and the drum empties at $7.37\,$s. In both runs the cable stays mostly taut (slack share $1.3\,\%$ and $7\,\%$).
+
+Up to $t=6.4\,$s (undamped) and $7.2\,$s (damped), the results are consistent. The peak forces are $50\,$N and $36\,$N, the energy budget errors are below $10^{-3}\,$J, and in the damped run drag removes $1432\,$J, of which $1112\,$J is airframe drag and $320\,$J cable drag; the axial damper removes $2.3\,$J. After these times, as the last few metres leave the drum, both runs show the behaviour explained in Sec.~\ref{sec:limits}: the guide-way strain rises to $7\,\%$ and $17\,\%$, the reel term injects $225\,$J and $1853\,$J, and the peak force, maximum strain and energy error at the end of the damped run are artefacts. Figure~\ref{fig:c2hist}e--f shows these jumps in the last fraction of a second.
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_case2_snapshots.pdf}
+\caption{Case 2 (free fall off the reel): cable shapes at nine instants. The horizontal axes are stretched; the fall is nearly vertical.}
+\label{fig:c2snap}
+\end{figure}
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=0.86\linewidth]{figures/fig_case2_histories.pdf}
+\caption{Case 2 time histories; panels as in Fig.~\ref{fig:c1hist}, except (h), the deployed unstretched length $L-s_p$. The jumps at the end of (e) and (f) occur while the drum empties and are not physical (Sec.~\ref{sec:limits}).}
+\label{fig:c2hist}
+\end{figure}
+
+\subsection{Case 3: retrieval by the reel motor}
+The drone hangs on $10\,$m of cable at $15^\circ$ from vertical, and the motor winds it in. Retrieval to $1\,$m takes $5.15\,$s without damping and $5.22\,$s with it (Fig.~\ref{fig:c3hist}h). The motor does $243\,$J of work in both runs, net of the Carnot loss, which raises the drone by $9\,$m and accelerates it. The energy balance closes to $0.022\,$J (undamped) and $0.005\,$J (damped). The pendulum swing is similar in both runs (Fig.~\ref{fig:c3snap}), since drag removes only $8.4\,$J. The difference is in the axial oscillation. Without damping the cable's stretching vibration is visible as vertical stripes in Fig.~\ref{fig:c3hist}c, and in the last $0.5\,$s, when the cable is short and stiff ($EA/L_d$ rises tenfold), it rings, goes partly slack, and produces a $161\,$N peak at $5.10\,$s, just above copper yield. With damping the axial vibration is removed and the force stays near the drone's weight. The damped run's largest force, $44\,$N, occurs at $0.04\,$s, when the initially unstretched cable first takes the load.
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_case3_snapshots.pdf}
+\caption{Case 3 (retrieval): cable shapes at nine instants.}
+\label{fig:c3snap}
+\end{figure}
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=0.86\linewidth]{figures/fig_case3_histories.pdf}
+\caption{Case 3 time histories; panels as in Fig.~\ref{fig:c2hist}.}
+\label{fig:c3hist}
+\end{figure}
+
+\section{Numerical behaviour}
+\label{sec:numerics}
+Figure~\ref{fig:diag} collects four diagnostics for all six runs.
+
+\paragraph{Energy budget.} Without the reel moving (case 1) the error $|E-E_0-W_{\rm nc}|$ stays at $10^{-7}$--$10^{-5}\,$J. The step to about $10^{-5}\,$J in the undamped run at $4.7\,$s coincides with the onset of violent slack--snap cycles. When the reel moves, the error grows with the pay-out or retrieval, to between $10^{-3}$ and $2\times10^{-2}\,$J, consistent with the statement in Sec.~\ref{sec:dg} that the energy identity is exact only for fixed $s_p$. The large values at the end of case 2 are discussed in Sec.~\ref{sec:limits}.
+
+\paragraph{Angular momentum.} In the undamped runs $\pi_3$ of Eq.~\eqref{eq:pi3} drifts by at most $6.9\times10^{-10}$, $8.6\times10^{-9}$ and $5.0\times10^{-11}\,\mathrm{kg\,m^2/s}$ in cases 1--3, against initial values of $10.4$, $1.03$ and $2.68$. This confirms that the variational part and the discrete gradient conserve this momentum, as Sec.~\ref{sec:dg} argued. In damped runs $\pi_3$ decays, as drag should make it.
+
+\paragraph{Rotation group.} $\|I_3-R^TR\|$ stays below $5\times10^{-12}$ in all runs, as the Cayley update guarantees.
+
+\paragraph{Newton iterations.} Typical steps converge in 3--10 iterations. At slack/taut switches some steps need many more, and some reach the cap of 60 iterations. This happened in at least one step in $0.3\,\%$, $0.5\,\%$, $0.1\,\%$ and $0.2\,\%$ of the $10\,$ms intervals of case 1 damped, case 2 undamped, case 2 damped and case 3 undamped. The run continues after a capped step with the last iterate, whose last correction was at most $4.3\times10^{-7}$ (case 2 undamped). Case 1 undamped never needed more than 16 iterations, and case 3 damped never more than 20.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_diagnostics.pdf}
+\caption{Numerical diagnostics for all six runs (line style: case; colour: run). (a) Energy-budget error. (b) Most Newton iterations needed by any step in each $10\,$ms interval. (c) Drift of the angular momentum about $e_3$ in the undamped runs. (d) Orthogonality error of the attitude.}
+\label{fig:diag}
+\end{figure}
+
+\section{Limitations and open issues}
+\label{sec:limits}
+\paragraph{End of case 2: the drum emptying.} The anomalies at the end of case 2 have a clear mechanism in the saved data. As $s_p$ falls from about $7\,$m to $2\,$m, each element becomes almost $5\,$m long, and the tangent $d_0$ at the guide way, which is free, is resolved poorly. The guide-way strain $\varepsilon_p=\|d_0\|-1$ rises from below $0.2\,\%$ to $6.8\,\%$ (undamped) and $17.2\,\%$ (damped), while the cable pays out at $40$--$50\,$m/s. The reel force of Eq.~\eqref{eq:carnot}, proportional to $EA\,\varepsilon_p^2$ and always negative, then does positive work during pay-out. It adds $225\,$J (undamped) and $1853\,$J (damped) in the last $0.13$--$0.17\,$s, and the damped run's axial damper and drag absorb much of it. Two separate questions remain open. First, whether the Carnot term should have a fixed sign during deployment: an energy loss at a strain discontinuity would oppose $\dot s_p$ in both directions. This was not re-checked against the original paper for this report. Second, whether the guide-way strain should be measured at the nodal tangent, or over a fixed physical length. Until both are settled, case 2 results after $6.4\,$s (undamped) and $7.2\,$s (damped) should be disregarded. They include the damped run's $107\,$N peak force, its $1.9\,\%$ maximum strain, and its $646\,$J of damper work.
+
+\paragraph{Compression of slack cable.} A slack element has zero axial stiffness and can shorten without resistance, held only by bending. The smallest strains recorded are $-7\,\%$ (case 1 undamped) and $-88\,\%$ (case 2 damped, during the run-out). A real cable cannot shorten. It buckles into loops that this mesh, with $0.5$--$5\,$m elements, cannot represent, and contact of the cable with itself is not modelled. The shape of slack cable is therefore only qualitative, and stretched-length plots (Fig.~\ref{fig:c1hist}h) that fall below $10\,$m reflect this.
+
+\paragraph{Resolution.} All runs use $N=20$ and $h=0.1\,$ms. No mesh or time-step refinement was done for the 3D runs, and the snap test suggests that peak snap forces are underestimated by about $20\,\%$ at this resolution without damping, while damped peaks are mesh-dependent by nature (Sec.~\ref{sec:validation}). Peak forces should therefore be read as estimates of magnitude.
+
+\paragraph{Model scope.} The drone is unactuated and its rotors are rigid, with no thrust, no rotor aerodynamics and no wind. Torsion of the cable is not modelled. The drag coefficients and areas are estimates, and the yield and breaking strains are used only as flags; copper plasticity is not modelled, so loads above yield are computed as if the cable stayed elastic. $C_a$ is tuned for $10\,$m of deployed cable.
+
+\paragraph{Solver.} A small fraction of steps reach the 60-iteration cap (Sec.~\ref{sec:numerics}); their remaining error is small but not zero.
+
+\section{Reproducing the results}
+\label{sec:repro}
+The code is in \texttt{tether\_x500/} on the branch \texttt{claude/tether-x500}. The script \texttt{run\_all\_tether.sh} sets \texttt{JAX\_PLATFORMS=cpu}, starts the six runs (the script \texttt{run\_tether.py} with a case name and the word \texttt{damped} or \texttt{undamped}) and the validation script \texttt{validate\_tether.py} in parallel, and then produces the figures and the web data. The figures of this report come from \texttt{report/make\_figures.py}, which reads the saved \texttt{results\_tether/*.npz} files and \texttt{validation.json} and writes \texttt{report/figures/stats.json}, containing every number quoted here. The model and integrator are \texttt{lgvi\_tether.py}; the Hermite basis and quadrature are reused from \texttt{lgvi\_cubic.py}, and the hat map and Cayley transform from \texttt{lgvi.py}. Software versions: JAX 0.11.2, NumPy 2.1.3, SciPy 1.15.3, Matplotlib 3.10.0.

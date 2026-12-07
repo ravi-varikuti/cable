@@ -1,0 +1,39 @@
+\documentclass[10pt,oneside,letterpaper]{book}
+\usepackage[letterpaper,margin=1.25in]{geometry}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{setspace,indentfirst}
+\usepackage{graphicx,booktabs,array}
+\usepackage[font={small,stretch=1}]{caption}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{hyperref}
+\setlength{\parindent}{0.5in}
+\setlength{\emergencystretch}{3em}
+\pagestyle{plain}
+\hypersetup{colorlinks=true,allcolors=black,pdftitle={A tethered X500 on a stiff tension-only cable: variational model, damping and snap loads},pdfauthor={},pdfsubject={Technical report}}
+\renewcommand{\bibsection}{\section*{References}}
+\begin{document}
+\frontmatter
+\begin{titlepage}
+\centering
+\vspace*{1.5in}
+{\LARGE\bfseries A Tethered X500 on a Stiff Tension-Only Cable\par}
+\vspace{0.25in}
+{\large Variational model, damping, drag and snap loads\par}
+\vspace{0.4in}
+{\normalsize Technical report on the implementation, equations, numerical method and results\\ of the \texttt{tether\_x500} simulation code\par}
+\vfill
+{\small Source code: branch \texttt{claude/tether-x500}, folder \texttt{tether\_x500/}\par}
+\end{titlepage}
+\begingroup
+\singlespacing
+\tableofcontents
+\endgroup
+\mainmatter
+\doublespacing
+\input{chapter}\par
+\begingroup
+\singlespacing
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+\endgroup
+\end{document}
