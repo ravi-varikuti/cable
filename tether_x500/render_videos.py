@@ -15,7 +15,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.animation import FFMpegWriter
 from matplotlib.colors import PowerNorm
-from mpl_toolkits.mplot3d.art3d import Line3DCollection
+from mpl_toolkits.mplot3d.art3d import Line3DCollection, Poly3DCollection
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -54,12 +54,87 @@ if CAM == "fixed":
     lo, hi = allxy.min(0) - 1.0, allxy.max(0) + 1.0
     span = max(hi - lo)
     SCALE = max(2.0, round(span / 10.0))
+VS = max(1.5, SCALE / 2.0) if CAM == "fixed" else 1.5   # vehicle footprint scale (height stays true)
 rotors_b = np.array([[AR, AR, 0], [-AR, -AR, 0], [AR, -AR, 0], [-AR, AR, 0]]) * SCALE
 vmax = max(np.percentile(tn, 99.9), 5.0)
 norm = PowerNorm(0.5, 0, vmax)
 from matplotlib.colors import LinearSegmentedColormap
 cmap = LinearSegmentedColormap.from_list("tens", ["#1d2b3a", "#1f6fd1", "#f0a020", "#d7191c", "#7a0010"])
 HALF = 6.5                                # half width of the 3D box [m]
+
+
+# ---- small military ground vehicle carrying the guide way (vehicle frame: x forward, y left, z up,
+#      origin on the ground under the guide way; the guide way is at the roof mount, z = H_GUIDE)
+def _prism(profile, y0, y1):
+    """side profile (x, z) extruded between y0 and y1 -> list of faces"""
+    P = np.asarray(profile, float)
+    a = np.c_[P[:, 0], np.full(len(P), y0), P[:, 1]]
+    b = np.c_[P[:, 0], np.full(len(P), y1), P[:, 1]]
+    faces = [a, b[::-1]]
+    for i in range(len(P)):
+        j = (i + 1) % len(P)
+        faces.append(np.array([a[i], a[j], b[j], b[i]]))
+    return faces
+
+
+def _box(x0, x1, y0, y1, z0, z1):
+    return _prism([(x0, z0), (x1, z0), (x1, z1), (x0, z1)], y0, y1)
+
+
+OLIVE, DARK, TYRE, METAL = np.array([0.36, 0.40, 0.18]), np.array([0.25, 0.28, 0.12]), np.array([0.13, 0.13, 0.12]), np.array([0.30, 0.30, 0.28])
+VEH = []                                  # (faces, colour)
+hull = [(-0.70, 0.17), (0.60, 0.17), (0.74, 0.30), (0.56, 0.47), (-0.66, 0.47), (-0.72, 0.40)]
+VEH += [(f, OLIVE) for f in _prism(hull, -0.36, 0.36)]
+VEH += [(f, DARK) for f in _box(-0.62, 0.50, -0.43, -0.36, 0.34, 0.40)]      # side stowage boxes / fenders
+VEH += [(f, DARK) for f in _box(-0.62, 0.50, 0.36, 0.43, 0.34, 0.40)]
+turret = [(-0.24, 0.47), (0.16, 0.47), (0.12, 0.56), (-0.20, 0.56)]
+VEH += [(f, OLIVE) for f in _prism(turret, -0.21, 0.21)]
+VEH += [(f, METAL) for f in _box(-0.05, 0.05, -0.05, 0.05, 0.56, H_GUIDE)]   # guide-way mount
+VEH += [(f, DARK) for f in _box(0.10, 0.42, -0.025, 0.025, 0.505, 0.535)]     # short barrel
+VEH += [(f, DARK) for f in _box(0.44, 0.58, -0.30, 0.30, 0.43, 0.46)]          # vision block
+th = np.linspace(0, 2 * np.pi, 11)[:-1]
+for xw in (-0.48, 0.0, 0.48):
+    for yw, sgn in ((0.42, 1), (-0.42, -1)):
+        r = 0.17
+        disc = np.c_[xw + r * np.cos(th), np.full(10, yw + 0.04 * sgn), 0.17 + r * np.sin(th)]
+        VEH.append((disc, TYRE))
+        VEH.append((np.c_[xw + 0.08 * np.cos(th), np.full(10, yw + 0.045 * sgn), 0.17 + 0.08 * np.sin(th)], METAL))
+ANT = np.array([[-0.55, 0.28, 0.47], [-0.60, 0.28, 1.05]])                     # whip antenna
+LIGHT = np.array([-0.4, -0.5, 0.77]); LIGHT /= np.linalg.norm(LIGHT)
+
+# heading along the base velocity (held before the vehicle starts), tilt from the terrain normal
+vb = enu(d["vbase"])[:, :2]
+sp = np.linalg.norm(vb, axis=1)
+first = int(np.argmax(sp > 0.05))
+hd = np.where(sp[:, None] > 0.05, vb / np.maximum(sp, 1e-9)[:, None], np.nan)
+hd[:first] = vb[first] / sp[first]
+for i in range(1, len(hd)):
+    if np.isnan(hd[i, 0]):
+        hd[i] = hd[i - 1]
+
+
+def vehicle_frame(k):
+    g = base[k] - np.array([0, 0, H_GUIDE])
+    e = 0.3
+    hx = (np.asarray(terrain(g[1], g[0] + e)) - np.asarray(terrain(g[1], g[0] - e))) / (2 * e)   # d/d east
+    hy = (np.asarray(terrain(g[1] + e, g[0])) - np.asarray(terrain(g[1] - e, g[0]))) / (2 * e)   # d/d north
+    n = np.array([-hx, -hy, 1.0]); n /= np.linalg.norm(n)
+    f = np.array([hd[k, 0], hd[k, 1], 0.0]); f -= n * (f @ n); f /= np.linalg.norm(f)
+    l = np.cross(n, f)
+    return g, f, l, n
+
+
+def vehicle_polys(k):
+    g, f, l, n = vehicle_frame(k)
+    M = np.stack([f * VS, l * VS, n], 1)        # footprint scaled, height true
+    polys, cols = [], []
+    for face, c in VEH:
+        w = face @ M.T + g
+        nn = np.cross(w[1] - w[0], w[2] - w[0])
+        nl = np.linalg.norm(nn)
+        sh = 0.55 + 0.45 * abs(nn @ LIGHT) / nl if nl > 1e-12 else 0.8
+        polys.append(w); cols.append(np.clip(c * sh * 1.25, 0, 1))
+    return polys, cols, ANT @ M.T + g
 
 plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 10})
 fig = plt.figure(figsize=(12.8, 7.2), dpi=100)
@@ -103,13 +178,14 @@ cursors = [a.axvline(0, color="k", lw=1.0) for a in (axb, axd, axe)]
 cax = fig.add_axes([0.62, 0.93, 0.2, 0.015] if WIDE else [0.06, 0.06, 0.2, 0.015])
 cb = fig.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), cax=cax, orientation="horizontal")
 cb.set_label("cable tension EA max(eps, 0) [N]", fontsize=9)
-fig.text(0.62 if WIDE else 0.30, 0.835 if WIDE else 0.035, f"drone drawn at {SCALE:.0f}x size; square: guide way\nblue ring, dashed: reference; grey: drone path", fontsize=8.5, color="0.3")
+fig.text(0.62 if WIDE else 0.30, 0.835 if WIDE else 0.035, f"drone {SCALE:.0f}x size, vehicle footprint {VS:g}x\nblue ring, dashed: reference; grey: drone path", fontsize=8.5, color="0.3")
 
 # 3D artists
-cable = Line3DCollection([np.zeros((2, 3))], linewidths=2.6, zorder=5); ax.add_collection3d(cable, autolim=False)
+cable = Line3DCollection([np.zeros((2, 3))], linewidths=2.6, zorder=6.5); ax.add_collection3d(cable, autolim=False)
 arms = [ax.plot([0], [0], [0], color="k", lw=2.2, zorder=7)[0] for _ in range(2)]
 rotor_pts, = ax.plot([0], [0], [0], "o", ms=6, mfc="#9ecbff", mec="k", zorder=7)
-gw, = ax.plot([0], [0], [0], "s", ms=9, color="k", zorder=6)
+veh = [None]
+ant, = ax.plot([0], [0], [0], color="0.15", lw=0.8, zorder=6)
 refm, = ax.plot([0], [0], [0], "o", ms=5, mfc="none", mec="#1f6fd1", mew=1.5, zorder=4)
 refl, = ax.plot([0], [0], [0], "--", color="#1f6fd1", lw=1.0, zorder=4)
 trail, = ax.plot([0], [0], [0], color="0.45", lw=1.0, zorder=4)
@@ -175,7 +251,14 @@ def common(k):
     arms[0].set_data_3d(rw[[0, 1], 0], rw[[0, 1], 1], rw[[0, 1], 2])
     arms[1].set_data_3d(rw[[2, 3], 0], rw[[2, 3], 1], rw[[2, 3], 2])
     rotor_pts.set_data_3d(rw[:, 0], rw[:, 1], rw[:, 2])
-    gw.set_data_3d([base[k, 0]], [base[k, 1]], [base[k, 2]])
+    pl, cl, an = vehicle_polys(k)
+    if veh[0] is not None:
+        veh[0].remove()
+    veh[0] = Poly3DCollection(pl, facecolors=cl, edgecolors=(0.1, 0.1, 0.08, 0.6), linewidths=0.3, zorder=5.5)
+    if CAM == "fixed":
+        veh[0].set_clip_on(False)
+    ax.add_collection3d(veh[0], autolim=False)
+    ant.set_data_3d(an[:, 0], an[:, 1], an[:, 2])
     refm.set_data_3d([ref[k, 0]], [ref[k, 1]], [ref[k, 2]])
     j0 = max(0, k - 300)
     trail.set_data_3d(com[j0:k + 1, 0], com[j0:k + 1, 1], com[j0:k + 1, 2])
@@ -190,7 +273,7 @@ def common(k):
 fn = os.path.join(OUT, f"{name}_{mode}" + ("_fixed" if CAM == "fixed" else "") + ".mp4")
 writer = FFMpegWriter(fps=FPS, codec="libx264", bitrate=-1,
                       extra_args=["-pix_fmt", "yuv420p", "-crf", "23", "-preset", "medium", "-movflags", "+faststart"])
-with writer.saving(fig, fn, dpi=100):
+with writer.saving(fig, fn, dpi=150):
     for fi in range(len(frames)):
         draw(fi)
         writer.grab_frame()
