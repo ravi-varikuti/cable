@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tethered X500: Snap Loads With and Without Damping</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
+<style>
+/* VOICE an engineering test report: plain, quantitative, says where the model is approximate
+   IDEA a test stand: the tethered drone drawn large, the same run with and without damping side by side, every chart sharing one red time cursor
+   PICTURE the 3D tether coloured by tension (grey = slack), X500 airframe hanging upside down, ghost of the other run
+   COLOUR white / near-black, signal red for cursor and selection; series: blue = undamped, orange = damped; tension ramp grey -> red
+   TYPE Archivo wide 800 for titles and figures, Archivo for text
+   LAYOUT laptop: title, viewer (60%) beside controls and readouts; charts in 2 columns; summary table; validation; model notes. phone: stacked */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0e0e0e);--ink:light-dark(#141414,#efefef);--ink2:light-dark(#5e5e5e,#a3a3a3);
+--rule:light-dark(#dcdcdc,#2e2e2e);--panel:light-dark(#f6f6f6,#171717);--red:light-dark(#e4002b,#ff4d5e);
+--un:light-dark(#257de0,#338ced);--da:light-dark(#f47230,#e76624);--s3:light-dark(#00b894,#00a888);--s4:light-dark(#f2a600,#d28e05);--s5:light-dark(#6a4ce2,#9a85ff);
+--t0:light-dark(#d9d9d9,#3a3a3a);--t1:light-dark(#f6b9a8,#7a3426);--t2:light-dark(#f08a5a,#c4532f);--t3:light-dark(#d2442a,#ff7a52);--t4:light-dark(#8a1a0e,#ffc2a8);
+--body:light-dark(#2b3440,#c9d3df);--prop:light-dark(#8fb4dc,#4f78a8);--grid:light-dark(#ececec,#202020)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1320px;margin:0 auto}
+h1{font-size:clamp(30px,4vw,46px);line-height:1.05;letter-spacing:-.02em;font-stretch:112%;font-weight:800;margin:0 0 10px;text-wrap:balance}
+h2{font-size:24px;line-height:1.1;font-stretch:112%;font-weight:800;margin:0 0 8px;letter-spacing:-.01em}
+h3{font-size:16px;margin:0;font-weight:700}
+p{margin:0 0 10px;max-width:72ch}
+.lede{color:var(--ink2);font-size:17px}
+.top{border-top:6px solid var(--ink)}
+.stage{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(300px,1fr);gap:24px;margin-top:18px}
+.fig{position:relative;min-height:340px}
+.fig>svg,.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+#viewer{height:min(72vh,640px);background:var(--panel);border:1px solid var(--rule);cursor:grab;touch-action:none}
+#viewer:active{cursor:grabbing}
+.hint{position:absolute;left:12px;bottom:10px;font-size:13px;color:var(--ink2);pointer-events:none}
+.clock{position:absolute;left:14px;top:10px;font-size:28px;font-weight:800;font-stretch:112%;font-variant-numeric:tabular-nums;pointer-events:none}
+.badge{position:absolute;right:12px;top:12px;font-size:13px;padding:3px 8px;border:1px solid var(--ink);background:var(--bg);pointer-events:none}
+.side{display:flex;flex-direction:column;gap:14px}
+.cases{display:grid;gap:8px}
+.case{all:unset;display:block;padding:10px 14px;border:1px solid var(--rule);border-left:6px solid var(--rule);cursor:pointer;background:var(--bg)}
+.case b{display:block;font-size:16px}
+.case span{font-size:13px;color:var(--ink2)}
+.case:hover{border-left-color:var(--ink2)}
+.case[aria-pressed=true]{border-left-color:var(--red);background:var(--panel)}
+.case:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border:1px solid var(--ink)}
+.mode{all:unset;padding:9px 12px;cursor:pointer;font-weight:700;font-size:15px;line-height:1.3}
+.mode span{display:block;font-weight:400;font-size:13px;opacity:.8}
+.mode i{display:inline-block;width:14px;height:4px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.mode[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.mode:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.ctrl{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button.btn{font:inherit;font-weight:700;min-height:44px;min-width:44px;padding:0 16px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer}
+button.btn.ghost{background:transparent;color:var(--ink)}
+select{font:inherit;font-size:16px;min-height:44px;padding:0 8px;border:1px solid var(--rule);background:var(--bg);color:var(--ink)}
+input[type=range]{width:100%;accent-color:var(--red);height:44px}
+label.tog{display:flex;gap:8px;align-items:center;font-size:15px;min-height:44px;cursor:pointer}
+label.tog input{width:20px;height:20px;accent-color:var(--red)}
+.read{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule)}
+.read div{background:var(--bg);padding:8px 12px}
+.read small{display:block;font-size:13px;color:var(--ink2)}
+.read strong{font-size:22px;font-stretch:112%;font-variant-numeric:tabular-nums;white-space:nowrap}
+.scale{height:12px;border:1px solid var(--rule);background:linear-gradient(90deg,var(--t0),var(--t1),var(--t2),var(--t3),var(--t4))}
+.scalelab{display:flex;justify-content:space-between;font-size:13px;color:var(--ink2)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 32px}
+.chart h3{margin-bottom:2px}
+.chart .sub{font-size:13px;color:var(--ink2);margin-bottom:4px;min-height:20px}
+.chart .fig{height:230px;min-height:0}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--ink2);margin-bottom:4px}
+.legend i{display:inline-block;width:16px;height:3px;vertical-align:middle;margin-right:5px;border-radius:2px}
+.legend i.dash{background:repeating-linear-gradient(90deg,currentColor 0 4px,transparent 4px 7px)!important}
+svg text{font:13px Archivo,system-ui,sans-serif;fill:var(--ink2)}
+.tip{position:absolute;pointer-events:none;background:var(--bg);border:1px solid var(--ink);padding:6px 9px;font-size:13px;line-height:1.4;white-space:nowrap;z-index:3;display:none;font-variant-numeric:tabular-nums}
+.tip i{display:inline-block;width:10px;height:3px;margin-right:6px;vertical-align:middle}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}
+th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}
+thead th{border-bottom:2px solid var(--ink);font-size:14px;vertical-align:bottom}
+tbody tr.sel{background:var(--panel)}
+.flag{font-weight:700;color:var(--red)}
+.ok{color:var(--ink2)}
+.scroll{overflow-x:auto}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px}
+ul{padding-left:20px;margin:0}li{margin-bottom:6px}
+#loading{font-size:15px;color:var(--ink2)}
+.note{font-size:13px;color:var(--ink2)}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin:10px 0 14px}
+.kpis div{background:var(--bg);padding:10px 14px}
+.kpis small{display:block;font-size:13px;color:var(--ink2)}
+.kpis strong{font-size:26px;font-stretch:112%;font-variant-numeric:tabular-nums}
+@media(max-width:900px){.stage{grid-template-columns:minmax(0,1fr)}#viewer{height:min(62vh,520px)}}
+@media(max-width:700px){.grid,.cols{grid-template-columns:minmax(0,1fr)}.kpis{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}}
+</style>
+</head>
+<body>
+<header class="band top"><div class="wrap">
+<h1>A tethered X500 on a copper/Kevlar cable: snap loads with and without damping</h1>
+<p class="lede">The reel-and-string model of Lee, Leok &amp; McClamroch (2011), with the cable made tension-only and stiff (EA = 10⁵ N, EI = 0.03 N·m², 20 cubic Hermite elements) and a Holybro X500 (2.06 kg) hanging upside down from a tether point 5 cm below its centre of mass. Each case runs twice: once conservative, once with 2 % axial damping in the cable plus air drag on the cable and the airframe. Drag to orbit, switch runs, scrub any chart.</p>
+<p id="loading">Loading simulation data…</p>
+<section class="stage">
+ <div class="fig" id="viewer"><canvas id="cv" aria-label="3D view of the tethered drone"></canvas><div class="clock" id="clock">t = 0.00 s</div><div class="badge" id="badge"></div><div class="hint">Drag to orbit · wheel or pinch to zoom · space to play</div></div>
+ <div class="side">
+  <div class="modes" role="group" aria-label="Run"><button class="mode" data-m="undamped" aria-pressed="true"><i style="background:var(--un)"></i>No damping<span>conservative, tension-only</span></button><button class="mode" data-m="damped" aria-pressed="false"><i style="background:var(--da)"></i>Damping + drag<span>ζ₁ = 2 %, cable and drone drag</span></button></div>
+  <div class="cases" id="cases"></div>
+  <div class="ctrl">
+   <button class="btn" id="play" aria-label="Play">Play</button>
+   <button class="btn ghost" id="reset" aria-label="Back to start">Restart</button>
+   <select id="speed" aria-label="Playback speed"><option value="0.1">0.1×</option><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1× real time</option></select>
+  </div>
+  <input type="range" id="scrub" min="0" max="1" value="0" step="1" aria-label="Time">
+  <div class="ctrl"><label class="tog"><input type="checkbox" id="other" checked> Other run as ghost</label><label class="tog"><input type="checkbox" id="big" checked> Drone drawn ×3</label><label class="tog"><input type="checkbox" id="trail" checked> Drone trail</label></div>
+  <div class="read" id="read"></div>
+  <div><div class="scale"></div><div class="scalelab"><span>slack (0 N)</span><span>cable tension</span><span id="smax">max</span></div></div>
+ </div>
+</section>
+</div></header>
+
+<section class="band" style="padding-top:8px"><div class="wrap">
+<h2 id="chartsTitle">Traces</h2>
+<p class="note" id="chartsNote"></p>
+<div class="grid" id="charts"></div>
+</div></section>
+
+<section class="band" style="background:var(--panel)"><div class="wrap">
+<h2>All six runs</h2>
+<p>Peak force is the largest axial force anywhere in the cable, sampled at every 0.1 ms step (elastic plus damper force in damped runs). Strain limits: the copper conductors yield near 0.15 % (150 N at this EA); the Kevlar strength member breaks near 2.5 %.</p>
+<div class="scroll"><table id="sumtab"><thead><tr><th>Case</th><th>Run</th><th>Peak force (N)</th><th>at t (s)</th><th>Peak strain</th><th>Copper yield</th><th>Cable slack (% of time × length)</th><th>Energy removed (J)</th><th>Energy-budget error (J)</th><th>Ended</th></tr></thead><tbody></tbody></table></div>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>Validation</h2>
+<div class="cols">
+ <div class="chart" id="vsnap"><h3>Snap test: 1 m slack drop on a 10 m vertical tether</h3><div class="sub" id="vsnapSub"></div><div class="legend" id="vsnapLeg"></div><div class="fig"><svg role="img" aria-label="Snap test peak force"></svg></div></div>
+ <div class="chart" id="vdamp"><h3>Damping test: free vertical vibration about the static stretch</h3><div class="sub" id="vdampSub"></div><div class="legend"></div><div class="fig"><svg role="img" aria-label="Damping test"></svg></div></div>
+</div>
+<p class="note" style="margin-top:14px" id="vnote"></p>
+</div></section>
+
+<section class="band" style="background:var(--panel)"><div class="wrap cols">
+<div>
+<h2>Model</h2>
+<ul>
+<li><b>Configuration</b> g = (s<sub>p</sub>; q<sub>0</sub>…q<sub>20</sub>; d<sub>0</sub>…d<sub>20</sub>; R): reel angle, node positions and tangents of 20 cubic Hermite elements, drone attitude on SO(3). Lie group variational integrator, h = 0.1 ms, Cayley update, Newton to 10⁻¹².</li>
+<li><b>Tension-only cable.</b> Axial force EA·max(ε, 0): a slack element carries no load and can buckle; only bending (EI = 0.03 N·m²) keeps it smooth. The kink at ε = 0 is rounded over a strain width of 5 × 10⁻⁷ (0.05 N) so Newton sees a differentiable law.</li>
+<li><b>Energy-conserving axial term.</b> The cable goes slack and taut thousands of times a second, and the plain midpoint rule gained energy at each switch (the undamped snap test blew up). The axial force is now a Simo–Tarnow discrete gradient in the Green strain, which conserves energy exactly through every switch and keeps angular momentum.</li>
+<li><b>Damping</b> (damped runs only): Kelvin–Voigt N = max(EA ε + C<sub>a</sub> ε̇, 0) while taut, 0 while slack, so the damper never pushes. C<sub>a</sub> = 2ζ₁·EA/ω₁ = 58.6 N·s gives ζ₁ = 2 % on the first axial mode (ω₁ = 68.2 rad/s with 10 m deployed).</li>
+<li><b>Air drag</b> (damped runs only): Morison drag on the cable (C<sub>n</sub> = 1.2, C<sub>t</sub> = 0.02, D = 5 mm); per-axis drag on the airframe (C<sub>D</sub> = 1, areas 0.06 / 0.06 / 0.13 m² in x / y / z) and a rotational drag torque. All forces enter through the discrete Lagrange–d'Alembert principle.</li>
+<li><b>Reel</b> as in the paper (b = d = 0.5 m, κ<sub>d</sub> = 1 kg), with the Carnot loss counted only while the cable at the guide way is taut.</li>
+</ul>
+</div>
+<div>
+<h2>Drone and cases</h2>
+<ul>
+<li><b>Holybro X500</b>, unactuated, from the PX4 simulation model: base 2.0 kg plus four 16 g rotors at (±0.174, ±0.174) m, 6 cm above the plate. M = 2.064 kg, J<sub>cm</sub> = diag(0.0238, 0.0239, 0.0440) kg·m² in FRD. Rotors are treated as rigid.</li>
+<li><b>Attachment</b> at the bottom centre, 5 cm below the centre of mass. The drone starts upside down (R₀ = diag(1, −1, −1)), so it hangs stably beneath the tether point, belly up.</li>
+<li><b>Case 1</b>: 10 m deployed, cable horizontal, drone kicked sideways at 0.5 m/s, reel locked, 10 s.</li>
+<li><b>Case 2</b>: 1 m deployed, reel free (u = 0): the drone falls and pulls cable off the drum, 8 s.</li>
+<li><b>Case 3</b>: 10 m at 15° from vertical, reel motor torque u = 13.5 N·m (about 2.1 N·m more than the hanging load needs) winds the drone in; the run stops when 1 m is left.</li>
+</ul>
+<p class="note" style="margin-top:10px">Not modelled: copper plasticity (the yield flag only marks where it would start), cable torsion, rotor aerodynamics and thrust, wind. The drag coefficients and areas are estimates, not measurements.</p>
+</div>
+</div></section>
+<div class="tip" id="tip"></div>
+
+<script>
+{
+const CASES=[
+ {id:"case1",name:"1 · Fixed 10 m tether",desc:"cable horizontal at release, drone kicked sideways at 0.5 m/s"},
+ {id:"case2",name:"2 · Free fall off the reel",desc:"1 m deployed, reel free: the drone falls and pays out cable"},
+ {id:"case3",name:"3 · Retrieval by the reel motor",desc:"10 m at 15°, u = 13.5 N·m winds it in to 1 m"}];
+const MODE={undamped:{label:"No damping",v:"--un"},damped:{label:"Damping + drag",v:"--da"}};
+let DATA=null,cur=CASES[0],mode="undamped",D=null,O=null,k=0,playing=false,speed=1,lastTs=0,tAcc=0,DT=0.02;
+let yaw=-0.95,pitch=0.3,zoom=1.1,center=[0,0,0],radius=10,floorZ=-12,bbox=null,tmaxT=100;
+const $=id=>document.getElementById(id);
+const cv=$("cv"),ctx=cv.getContext("2d"),tip=$("tip");
+function col(n){const el=document.createElement("span");el.style.color=`var(${n})`;document.body.appendChild(el);const c=getComputedStyle(el).color;el.remove();return c}
+let C={};
+function readColors(){for(const n of["--t0","--t1","--t2","--t3","--t4","--ink","--ink2","--rule","--red","--un","--da","--s3","--s4","--s5","--body","--prop","--grid","--panel","--bg"])C[n]=col(n)}
+function rgb(s){return s.match(/[\d.]+/g).map(Number).slice(0,3)}
+function mix(a,b,t){return a.map((v,i)=>v+(b[i]-v)*t)}
+function tenColor(v){const st=["--t0","--t1","--t2","--t3","--t4"].map(n=>rgb(C[n]));if(v<=0.05)return`rgb(${st[0].join(",")})`;const x=Math.sqrt(Math.min(1,v/tmaxT))*4,i=Math.min(3,Math.floor(x));return`rgb(${mix(st[i],st[i+1],x-i).map(Math.round).join(",")})`}
+
+/* ---------- 3D ---------- */
+const toP=x=>[x[0],x[1],-x[2]];
+function caseBounds(){let lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];for(const R of [D,O])if(R)for(const c of R.curve)for(const p of c){const P=toP(p);for(let j=0;j<3;j++){lo[j]=Math.min(lo[j],P[j]);hi[j]=Math.max(hi[j],P[j])}}
+ lo=lo.map(v=>v-1);hi=hi.map(v=>v+1);center=lo.map((v,j)=>(v+hi[j])/2);radius=Math.max(...hi.map((v,j)=>v-lo[j]))*0.62;floorZ=lo[2];bbox=[lo,hi]}
+function proj(P,W,H){const x=P[0]-center[0],y=P[1]-center[1],z=P[2]-center[2];const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
+ const x1=cy*x-sy*y,y1=sy*x+cy*y;const depth=y1*cp-z*sp,up=y1*sp+z*cp;const Dc=radius*3.2;const f=Math.min(W,H)*0.5*Dc/radius*0.9*zoom;const zc=Dc+depth;return[W/2+f*x1/zc,H/2-f*up/zc,depth]}
+function sub(a,b){return[a[0]-b[0],a[1]-b[1],a[2]-b[2]]}
+function cross(a,b){return[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]}
+const LIGHT=(()=>{const l=[0.35,-0.55,0.76];const n=Math.hypot(...l);return l.map(v=>v/n)})();
+/* X500 geometry in FRD, origin = tether point, CoM at [0,0,-0.05] */
+const COM=[0,0,-0.05],HB=0.07,HZ=0.03,RP=0.127;
+const add=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]];
+const DRONE=(()=>{const faces=[],lines=[],props=[];const c=[];for(const z of[-HZ,HZ])for(const y of[-HB,HB])for(const x of[-HB,HB])c.push(add(COM,[x,y,z]));
+ for(const f of[[0,1,3,2],[4,5,7,6],[0,1,5,4],[2,3,7,6],[0,2,6,4],[1,3,7,5]])faces.push(f.map(i=>c[i]));
+ for(const [sx,sy] of[[1,1],[-1,1],[-1,-1],[1,-1]]){const m=add(COM,[0.174*sx,0.174*sy,0]);lines.push({k:"arm",p:[COM,m]});lines.push({k:"arm",p:[m,add(m,[0,0,-0.06])]});
+  const ctr=add(m,[0,0,-0.06]);props.push(Array.from({length:20},(_,i)=>{const th=2*Math.PI*i/20;return add(ctr,[RP*Math.cos(th),RP*Math.sin(th),0])}))}
+ for(const sy of[-1,1])lines.push({k:"gear",p:[add(COM,[0.05,sy*0.06,HZ]),add(COM,[0.05,sy*0.12,0.2]),add(COM,[-0.05,sy*0.12,0.2]),add(COM,[-0.05,sy*0.06,HZ])]});
+ lines.push({k:"front",p:[add(COM,[HB,0,-HZ]),add(COM,[0.17,0,-HZ])]});return{faces,lines,props}})();
+function bodyW(qN,R,p,s){return toP([0,1,2].map(r=>qN[r]+s*(R[3*r]*p[0]+R[3*r+1]*p[1]+R[3*r+2]*p[2])))}
+function dronePrims(prims,qN,R,s,W,H,alpha){const base=rgb(C["--body"]);
+ for(const f of DRONE.faces){const P=f.map(p=>bodyW(qN,R,p,s));const n=cross(sub(P[1],P[0]),sub(P[2],P[0]));const nn=Math.hypot(...n)||1;const sh=0.5+0.5*Math.abs((n[0]*LIGHT[0]+n[1]*LIGHT[1]+n[2]*LIGHT[2])/nn);const pp=P.map(x=>proj(x,W,H));
+  prims.push({d:pp.reduce((a,b)=>a+b[2],0)/4,poly:pp,c:`rgba(${base.map(v=>Math.round(Math.min(255,v*sh+20*sh))).join(",")},${alpha})`})}
+ for(const f of DRONE.props){const pp=f.map(p=>proj(bodyW(qN,R,p,s),W,H));prims.push({d:pp.reduce((a,b)=>a+b[2],0)/pp.length,poly:pp,c:C["--prop"],a:0.55*alpha})}
+ for(const L of DRONE.lines){const pp=L.p.map(p=>proj(bodyW(qN,R,p,s),W,H));prims.push({d:pp.reduce((a,b)=>a+b[2],0)/pp.length-0.01,path:pp,c:L.k==="front"?C["--red"]:L.k==="gear"?C["--ink2"]:C["--body"],w:L.k==="arm"?3:1.8,a:alpha})}}
+function draw(){
+ if(!D)return;const dpr=window.devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;if(cv.width!==Math.round(W*dpr)){cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr)}
+ ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+ const [lo,hi]=bbox,step=niceStep((hi[0]-lo[0])/6);ctx.strokeStyle=C["--rule"];ctx.lineWidth=1;ctx.beginPath();
+ for(let x=Math.ceil(lo[0]/step)*step;x<=hi[0];x+=step){const a=proj([x,lo[1],floorZ],W,H),b=proj([x,hi[1],floorZ],W,H);ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1])}
+ for(let y=Math.ceil(lo[1]/step)*step;y<=hi[1];y+=step){const a=proj([lo[0],y,floorZ],W,H),b=proj([hi[0],y,floorZ],W,H);ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1])}ctx.stroke();
+ ctx.strokeStyle=C["--ink2"];ctx.lineWidth=1.5;ctx.beginPath();for(let i=0;i<=40;i++){const th=2*Math.PI*i/40;const p=proj(toP([-0.5+0.5*Math.cos(th),0,-0.5+0.5*Math.sin(th)]),W,H);i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1])}ctx.stroke();
+ const g0=proj([0,0,0.5],W,H),g1=proj([0,0,0],W,H);ctx.beginPath();ctx.moveTo(g0[0],g0[1]);ctx.lineTo(g1[0],g1[1]);ctx.stroke();
+ const s=$("big").checked?3:1;
+ // ghost: other run at the same time
+ if($("other").checked&&O){const j=Math.min(O.t.length-1,k);const cl=O.curve[j];ctx.strokeStyle=C[MODE[mode==="damped"?"undamped":"damped"].v];ctx.globalAlpha=0.45;ctx.lineWidth=2;ctx.setLineDash([6,5]);ctx.beginPath();cl.forEach((p,a)=>{const P=proj(toP(p),W,H);a?ctx.lineTo(P[0],P[1]):ctx.moveTo(P[0],P[1])});ctx.stroke();ctx.setLineDash([]);
+  const gp=[];dronePrims(gp,O.q[j],O.R[j],s,W,H,0.35);gp.sort((a,b)=>b.d-a.d);paint(gp);ctx.globalAlpha=1}
+ if($("trail").checked){ctx.strokeStyle=C["--ink2"];ctx.globalAlpha=0.5;ctx.lineWidth=1;ctx.beginPath();const i0=Math.max(0,k-100);for(let i=i0;i<=k;i++){const p=proj(toP(D.q[i]),W,H);i>i0?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1])}ctx.stroke();ctx.globalAlpha=1}
+ const prims=[],cl=D.curve[k],tn=D.ten[k];
+ for(let a=0;a<cl.length-1;a++){const p0=proj(toP(cl[a]),W,H),p1=proj(toP(cl[a+1]),W,H);prims.push({d:(p0[2]+p1[2])/2,seg:[p0,p1],c:tenColor((tn[a]+tn[a+1])/2)})}
+ dronePrims(prims,D.q[k],D.R[k],s,W,H,1);prims.sort((a,b)=>b.d-a.d);ctx.lineCap="round";paint(prims)}
+function paint(prims){for(const p of prims){const ga=ctx.globalAlpha;if(p.a!=null)ctx.globalAlpha=ga*p.a;
+ if(p.seg){ctx.strokeStyle=p.c;ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(p.seg[0][0],p.seg[0][1]);ctx.lineTo(p.seg[1][0],p.seg[1][1]);ctx.stroke()}
+ else if(p.path){ctx.strokeStyle=p.c;ctx.lineWidth=p.w;ctx.beginPath();p.path.forEach((v,i)=>i?ctx.lineTo(v[0],v[1]):ctx.moveTo(v[0],v[1]));ctx.stroke()}
+ else{ctx.fillStyle=p.c;ctx.beginPath();p.poly.forEach((v,i)=>i?ctx.lineTo(v[0],v[1]):ctx.moveTo(v[0],v[1]));ctx.closePath();ctx.fill()}
+ ctx.globalAlpha=ga}}
+function niceStep(r){const p=10**Math.floor(Math.log10(r)),m=r/p;return(m<1.5?1:m<3.5?2:m<7.5?5:10)*p}
+
+let drag=null;const pts=new Map();
+cv.addEventListener("pointerdown",e=>{cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);drag={x:e.clientX,y:e.clientY,yaw,pitch,dist:pinchDist(),zoom}});
+cv.addEventListener("pointermove",e=>{if(!drag||!pts.has(e.pointerId))return;pts.set(e.pointerId,[e.clientX,e.clientY]);if(pts.size>=2){const d=pinchDist();if(drag.dist)zoom=Math.max(0.4,Math.min(8,drag.zoom*d/drag.dist))}else{yaw=drag.yaw+(e.clientX-drag.x)*0.008;pitch=Math.max(-1.45,Math.min(1.45,drag.pitch+(e.clientY-drag.y)*0.006))}draw()});
+const up=e=>{pts.delete(e.pointerId);drag=pts.size?{...drag,dist:pinchDist(),zoom,x:[...pts.values()][0][0],y:[...pts.values()][0][1],yaw,pitch}:null};
+cv.addEventListener("pointerup",up);cv.addEventListener("pointercancel",up);
+function pinchDist(){if(pts.size<2)return 0;const [a,b]=[...pts.values()];return Math.hypot(a[0]-b[0],a[1]-b[1])}
+cv.addEventListener("wheel",e=>{e.preventDefault();zoom=Math.max(0.4,Math.min(8,zoom*Math.exp(-e.deltaY*0.0012)));draw()},{passive:false});
+
+/* ---------- charts: each series carries its own time axis ---------- */
+const fmt=(v,d=3)=>{if(!isFinite(v))return"–";const a=Math.abs(v);return(a!==0&&(a<1e-2||a>=1e4))?v.toExponential(2):v.toFixed(d)};
+function niceTicks(lo,hi,n){const st=niceStep((hi-lo)/n);const out=[];for(let v=Math.ceil(lo/st)*st;v<=hi+1e-9;v+=st)out.push(+v.toPrecision(10));return out}
+const charts=[];
+const ser=(name,v,R,key,o={})=>({name,v,t:R.t,y:typeof key==="function"?key(R):R[key],...o});
+function chartDefs(){const U=DATA[cur.id].undamped,Dd=DATA[cur.id].damped,both=[["undamped",U],["damped",Dd]].filter(x=>x[1]);
+ const L=m=>MODE[m].label;
+ return[
+ {title:"Peak cable force",unit:"N",log:true,floor:0.1,sub:"Largest axial force in the cable during each 20 ms frame; spikes are snap loads",series:both.map(([m,R])=>ser(L(m),MODE[m].v,R,"peakT")),ref:[[20.25,"drone weight"],[150,"copper yield"]]},
+ {title:"Slack fraction of the cable",unit:"",sub:"Share of the cable length carrying no tension",series:both.map(([m,R])=>ser(L(m),MODE[m].v,R,"slack"))},
+ {title:"Energy budget",unit:"J",sub:"Solid: E − E₀. Dashed: work done by reel, damper and drag. They should coincide",series:both.flatMap(([m,R])=>[ser(L(m)+": E − E₀",MODE[m].v,R,"E"),ser(L(m)+": work",MODE[m].v,R,"W",{dash:1})])},
+ {title:"Where the energy goes (damped run)",unit:"J",sub:"Energy removed by each mechanism, −∫P dt",series:Dd?[ser("axial damper","--da",Dd,R=>R.Wkv.map(v=>-v)),ser("cable air drag","--s3",Dd,R=>R.Wcd.map(v=>-v)),ser("drone air drag","--s5",Dd,R=>R.Wbd.map(v=>-v)),ser("reel: Carnot loss and motor","--ink2",Dd,R=>R.Wreel.map(v=>-v),{dash:1})]:[]},
+ {title:"Deployed cable length",unit:"m",sub:cur.id==="case1"?"Reel locked: 10 m throughout":"Unstretched length L − s_p fed by or wound onto the reel",series:both.map(([m,R])=>ser(L(m),MODE[m].v,R,"unstr"))},
+ {title:"Energy-budget error |E − E₀ − W|",unit:"J",log:true,floor:1e-12,sub:"Integrator error after accounting for every non-conservative force",series:both.map(([m,R])=>ser(L(m),MODE[m].v,R,R=>R.bal.map(Math.abs)))}]}
+function buildCharts(){const host=$("charts");charts.forEach(c=>c.ro&&c.ro.disconnect());charts.length=0;host.innerHTML="";
+ for(const def of chartDefs())charts.push(makeChart(host,def))}
+function makeChart(host,def,el){
+ if(!el){el=document.createElement("div");el.className="chart";el.innerHTML=`<h3></h3><div class="sub"></div><div class="legend"></div><div class="fig"><svg role="img"></svg></div>`;
+  el.querySelector("h3").textContent=def.title;el.querySelector(".sub").textContent=def.sub;host.appendChild(el)}
+ el.querySelector(".legend").innerHTML=def.series.length>1?def.series.map(s=>`<span><i class="${s.dash?"dash":""}" style="background:var(${s.v});color:var(${s.v})"></i>${esc(s.name)}</span>`).join(""):"";
+ const ch={def,svg:el.querySelector("svg"),fig:el.querySelector(".fig")};
+ ch.ro=new ResizeObserver(()=>renderChart(ch));ch.ro.observe(ch.fig);
+ ch.fig.addEventListener("pointermove",e=>hover(ch,e));ch.fig.addEventListener("pointerleave",()=>{tip.style.display="none";ch.hl&&ch.hl.setAttribute("opacity",0)});
+ if(!def.static)ch.fig.addEventListener("click",e=>{const tt=tAt(ch,e);if(tt!=null)setFrame(Math.round(tt/DT))});
+ return ch}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function renderChart(ch){
+ const W=ch.fig.clientWidth,H=ch.fig.clientHeight;if(!W)return;const m={l:W<520?50:64,r:12,t:8,b:26};const def=ch.def;
+ if(!def.series.length){ch.svg.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle">No data for this case</text>`;return}
+ const tmax=Math.max(...def.series.map(s=>s.t[s.t.length-1]));const fl=def.floor||1e-16;
+ let lo=Infinity,hi=-Infinity;for(const s of def.series)for(const v of s.y){const y=def.log?Math.log10(Math.max(v,fl)):v;if(y<lo)lo=y;if(y>hi)hi=y}
+ if(def.ref&&!def.log)for(const r of def.ref){lo=Math.min(lo,r[0]);hi=Math.max(hi,r[0])}
+ if(def.log){lo=Math.floor(lo);hi=Math.ceil(hi);if(hi-lo<2)hi=lo+2}else{const pad=(hi-lo)*0.06||1;lo-=pad;hi+=pad}
+ const X=v=>m.l+(W-m.l-m.r)*v/tmax,Y=v=>{const y=def.log?Math.log10(Math.max(v,fl)):v;return m.t+(H-m.t-m.b)*(1-(y-lo)/(hi-lo))};
+ Object.assign(ch,{X,Y,m,W,tmax});
+ let g="";const yt=def.log?Array.from({length:hi-lo+1},(_,i)=>lo+i).filter((v,i,a)=>a.length<=6||i%2===0):niceTicks(lo,hi,4);
+ const tdp=yt.length>1?Math.max(0,Math.ceil(-Math.log10(yt[1]-yt[0])-1e-9)):0;
+ const lab=v=>def.log?(v>=0&&v<=4?String(10**v):"1e"+v):v.toFixed(tdp);
+ for(const v of yt){const y=def.log?m.t+(H-m.t-m.b)*(1-(v-lo)/(hi-lo)):Y(v);g+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y}" y2="${y}" stroke="var(--grid)"/><text x="${m.l-6}" y="${y+4}" text-anchor="end">${lab(v)}</text>`}
+ for(const v of niceTicks(0,tmax,W<520?4:8))g+=`<text x="${X(v)}" y="${H-6}" text-anchor="middle">${v}</text>`;
+ g+=`<line x1="${m.l}" x2="${W-m.r}" y1="${H-m.b}" y2="${H-m.b}" stroke="var(--ink2)"/>`;
+ if(def.ref)for(const [v,txt] of def.ref){const y=Y(v);if(y>m.t&&y<H-m.b)g+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y}" y2="${y}" stroke="var(--ink2)" stroke-dasharray="2 4"/><text x="${W-m.r-4}" y="${y-4}" text-anchor="end">${esc(txt)}</text>`}
+ for(const s of def.series){let d="";for(let i=0;i<s.y.length;i++)d+=(i?"L":"M")+X(s.t[i]).toFixed(1)+" "+Y(s.y[i]).toFixed(1);
+  g+=`<path d="${d}" fill="none" stroke="var(${s.v})" stroke-width="${s.w||1.5}" ${s.dash?'stroke-dasharray="5 4"':""} stroke-linejoin="round"/>`}
+ g+=`<text x="${m.l+4}" y="${m.t+12}" text-anchor="start">${esc(def.unit)}</text>`;
+ if(!def.static)g+=`<line class="ph" y1="${m.t}" y2="${H-m.b}" stroke="var(--red)" stroke-width="1.5"/>`;g+=`<g class="hl" opacity="0"></g>`;
+ ch.svg.innerHTML=g;ch.ph=ch.svg.querySelector(".ph");ch.hl=ch.svg.querySelector(".hl");placePH(ch)}
+function placePH(ch){if(ch.ph&&D){const x=ch.X(D.t[k]);ch.ph.setAttribute("x1",x);ch.ph.setAttribute("x2",x)}}
+function tAt(ch,e){if(!ch.X)return null;const r=ch.fig.getBoundingClientRect();const tt=(e.clientX-r.left-ch.m.l)/(ch.W-ch.m.l-ch.m.r)*ch.tmax;return tt<0||tt>ch.tmax?null:tt}
+function nearest(t,tt){let lo=0,hi=t.length-1;while(hi-lo>1){const mid=(lo+hi)>>1;t[mid]<tt?lo=mid:hi=mid}return tt-t[lo]<t[hi]-tt?lo:hi}
+function hover(ch,e){const tt=tAt(ch,e);if(tt==null){tip.style.display="none";return}
+ let h=`<b>t = ${tt.toFixed(ch.def.static?3:2)} s</b>`;const x=ch.X(tt);let dots=`<line x1="${x}" x2="${x}" y1="${ch.m.t}" y2="${ch.fig.clientHeight-ch.m.b}" stroke="var(--ink2)" stroke-dasharray="2 3"/>`;
+ for(const s of ch.def.series){if(tt>s.t[s.t.length-1]+1e-9)continue;const i=nearest(s.t,tt),v=s.y[i];h+=`<br><i style="background:var(${s.v})"></i>${esc(s.name)}: ${fmt(v)} ${esc(ch.def.unit)}`;dots+=`<circle cx="${ch.X(s.t[i])}" cy="${ch.Y(v)}" r="4" fill="var(${s.v})" stroke="var(--bg)" stroke-width="2"/>`}
+ ch.hl.innerHTML=dots;ch.hl.setAttribute("opacity",1);tip.innerHTML=h;tip.style.display="block";
+ const tw=tip.offsetWidth;let px=e.pageX+14;if(px+tw>document.documentElement.clientWidth-8)px=e.pageX-tw-14;tip.style.left=px+"px";tip.style.top=(e.pageY+14)+"px"}
+
+/* ---------- state ---------- */
+function readouts(){const i=k,st=D.stats;const v=i>0?Math.hypot(...[0,1,2].map(j=>D.q[i][j]-D.q[i-1][j]))/(D.t[i]-D.t[i-1]):0;
+ const removed=-(D.Wkv[i]+D.Wcd[i]+D.Wbd[i]);
+ const items=[["Deployed (unstretched)",`${D.unstr[i].toFixed(2)} m`],["Peak force, this frame",`${D.peakT[i].toFixed(1)} N`],["Cable slack",`${(100*D.slack[i]).toFixed(0)} %`],["Drone speed",`${v.toFixed(2)} m/s`],["Max strain, this frame",`${(100*Math.max(0,D.maxeps[i])).toFixed(3)} %`],["Removed by damping + drag",`${removed.toFixed(2)} J`]];
+ $("read").innerHTML=items.map(([a,b])=>`<div><small>${a}</small><strong>${b}</strong></div>`).join("");$("clock").textContent=`t = ${D.t[i].toFixed(2)} s`}
+function setFrame(i){k=Math.max(0,Math.min(D.t.length-1,i));$("scrub").value=k;readouts();charts.forEach(placePH);draw()}
+function parseHash(){const h=location.hash.slice(1).split("-");return[CASES.some(c=>c.id===h[0])?h[0]:"case1",h[1]==="damped"?"damped":"undamped"]}
+function go(id,m){location.hash=`${id}-${m}`}
+function route(){const [id,m]=parseHash();const prevCase=cur.id;cur=CASES.find(c=>c.id===id);mode=m;
+ const runs=DATA[cur.id];D=runs[mode]||runs[mode==="damped"?"undamped":"damped"];if(!runs[mode])mode=runs.damped?"damped":"undamped";O=runs[mode==="damped"?"undamped":"damped"];
+ const keepT=prevCase===cur.id&&D?k:0;$("scrub").max=D.t.length-1;caseBounds();
+ tmaxT=Math.max(...[D,O].filter(Boolean).map(R=>{const a=R.ten.flat().sort((x,y)=>x-y);return a[Math.floor(a.length*0.995)]}),1);$("smax").textContent=`${tmaxT.toFixed(0)} N+`;
+ document.querySelectorAll(".mode").forEach(b=>b.setAttribute("aria-pressed",b.dataset.m===mode));document.querySelectorAll(".case").forEach(b=>b.setAttribute("aria-pressed",b.dataset.id===cur.id));
+ document.querySelectorAll("#sumtab tbody tr").forEach(r=>r.classList.toggle("sel",r.dataset.k===`${cur.id}-${mode}`));
+ $("badge").textContent=MODE[mode].label+(D.status!=="completed"?` · ${D.status}`:"");$("badge").style.borderColor=`var(${MODE[mode].v})`;
+ $("chartsTitle").textContent=`Traces, case ${cur.name}`;
+ $("chartsNote").textContent=`Both runs overlaid (blue: no damping, orange: damping + drag). ${Math.round(D.t[D.t.length-1]/1e-4).toLocaleString()} steps of h = 0.1 ms, shown every 20 ms; this run took ${(D.wall/60).toFixed(0)} min of CPU time (JAX). Hover for values, click to move the cursor.`;
+ if(prevCase!==cur.id||!charts.length)buildCharts();setFrame(Math.min(keepT,D.t.length-1))}
+$("cases").innerHTML=CASES.map(c=>`<button class="case" data-id="${c.id}" aria-pressed="false"><b>${c.name}</b><span>${c.desc}</span></button>`).join("");
+$("cases").addEventListener("click",e=>{const b=e.target.closest(".case");if(b&&DATA){k=0;go(b.dataset.id,mode)}});
+document.querySelector(".modes").addEventListener("click",e=>{const b=e.target.closest(".mode");if(b&&DATA)go(cur.id,b.dataset.m)});
+window.addEventListener("hashchange",()=>{if(DATA)route()});
+function setPlaying(p){playing=p;$("play").textContent=p?"Pause":"Play";$("play").setAttribute("aria-label",p?"Pause":"Play");if(p){if(k>=D.t.length-1)setFrame(0);lastTs=performance.now();requestAnimationFrame(tick)}}
+function tick(ts){if(!playing)return;tAcc+=(ts-lastTs)/1000*speed;lastTs=ts;const n=Math.floor(tAcc/DT);if(n>0){tAcc-=n*DT;if(k+n>=D.t.length-1){setFrame(D.t.length-1);setPlaying(false);return}setFrame(k+n)}requestAnimationFrame(tick)}
+$("play").onclick=()=>setPlaying(!playing);$("reset").onclick=()=>setFrame(0);
+$("speed").onchange=e=>speed=+e.target.value;$("scrub").oninput=e=>setFrame(+e.target.value);
+for(const id of["other","big","trail"])$(id).onchange=draw;
+document.addEventListener("keydown",e=>{if(!D||["INPUT","SELECT","BUTTON"].includes(e.target.tagName)&&e.key!==" ")return;if(e.key===" "){e.preventDefault();setPlaying(!playing)}else if(e.key==="ArrowRight")setFrame(k+5);else if(e.key==="ArrowLeft")setFrame(k-5)});
+new ResizeObserver(()=>draw()).observe(cv);
+const reTheme=()=>{readColors();draw()};matchMedia("(prefers-color-scheme: dark)").addEventListener("change",reTheme);new MutationObserver(reTheme).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
+
+function fillSummary(){const rows=[];for(const c of CASES)for(const m of["undamped","damped"]){const R=DATA[c.id][m];if(!R)continue;const s=R.stats;const y=s.max_eps>0.0015;const removed=-(s.Wkv+s.Wcd+s.Wbd);
+ rows.push(`<tr data-k="${c.id}-${m}"><td>${esc(c.name)}</td><td><i style="display:inline-block;width:12px;height:4px;border-radius:2px;margin-right:6px;vertical-align:middle;background:var(${MODE[m].v})"></i>${MODE[m].label}</td><td><b>${s.peakT.toFixed(0)}</b></td><td>${s.t_peakT.toFixed(2)}</td><td>${(100*s.max_eps).toFixed(3)} %</td><td class="${y?"flag":"ok"}">${y?"exceeded":"below"}</td><td>${(100*s.slack).toFixed(1)}</td><td>${m==="damped"?removed.toFixed(1):"–"}</td><td>${s.bal.toExponential(1)}</td><td>${esc(R.status==="completed"?`${s.t_end.toFixed(1)} s`:`${R.status}, ${s.t_end.toFixed(2)} s`)}</td></tr>`)}
+ document.querySelector("#sumtab tbody").innerHTML=rows.join("");
+ document.querySelector("#sumtab tbody").addEventListener("click",e=>{const r=e.target.closest("tr");if(r){const [c,m]=r.dataset.k.split("-");go(c,m);$("viewer").scrollIntoView({behavior:"smooth",block:"center"})}})}
+function fillValidation(){const V=DATA.validation;if(!V){$("vnote").textContent="Validation results are not available.";return}
+ const S=V.snap,u=S.undamped,d=S.damped,pk=x=>Array.isArray(x)?Math.max(...x):x;
+ $("vsnapSub").textContent=`Peak force: model ${pk(u.peakT).toFixed(0)} N vs 400-element reference ${u.ref_peakT.toFixed(0)} N (no damping); massless-rope formula ${u.formula.toFixed(0)} N`;
+ const ser2=[];if(u.t)ser2.push({name:`no damping (model)`,v:"--un",t:u.t,y:u.peakT});if(d&&d.t)ser2.push({name:`damping (model)`,v:"--da",t:d.t,y:d.peakT});
+ if(V.ref){for(const [m,v] of[["undamped","--un"],["damped","--da"]])if(V.ref[m])ser2.push({name:`${m==="undamped"?"no damping":"damping"} (1D reference)`,v,t:V.ref[m].t,y:V.ref[m].peakT,dash:1,w:1.2})}
+ makeChart(null,{title:"",sub:"",unit:"N",series:ser2,static:true,ref:[[u.formula,"massless-rope formula"]]},$("vsnap"));
+ const dm=V.damping;$("vdampSub").textContent=`Measured ω = ${dm.omega_measured.toFixed(1)} rad/s (design ${dm.omega1_design.toFixed(1)}), ζ = ${(100*dm.zeta_measured).toFixed(2)} % (design ${(100*dm.zeta_design).toFixed(0)} %)`;
+ if(dm.t)makeChart(null,{title:"",sub:"",unit:"mm",series:[{name:"drone vertical offset",v:"--da",t:dm.t,y:dm.z_mm}],static:true},$("vdamp"));
+ $("vnote").textContent=`Snap test: the cable is held straight but 1 m too short for the gap, so the drone and cable fall freely until the cable snaps taut. The reference is an independent 1D model (400 lumped masses joined by tension-only springs, explicit time stepping fine enough to resolve every slack-to-taut switch). The drone's height in the 3D model stays within ${(1000*u.max_dz_vs_ref).toFixed(0)} mm of the reference through the snap and the rebound (damped: ${(1000*d.max_dz_vs_ref).toFixed(0)} mm). The massless-rope formula underestimates the peak because it ignores the stress waves set off by the falling cable's own mass. Energy without damping stays within ${u.lgvi_energy_drift.toExponential(1)} J.`}
+
+async function fetchJSON(url,el){const r=await fetch(url);if(!r.ok)throw new Error(r.status);const total=+r.headers.get("content-length")||0;const reader=r.body.getReader();const parts=[];let got=0;
+  for(;;){const {done,value}=await reader.read();if(done)break;parts.push(value);got+=value.length;el.textContent=`Loading simulation data… ${(got/1048576).toFixed(1)} MB${total?` of ${(total/1048576).toFixed(1)} MB`:""}`}
+  const buf=new Uint8Array(got);let o=0;for(const p of parts){buf.set(p,o);o+=p.length}return JSON.parse(new TextDecoder().decode(buf))}
+async function load(){
+ try{DATA=await fetchJSON("data.json",$("loading"));$("loading").remove();readColors();fillSummary();fillValidation();route();
+  if(!matchMedia("(prefers-reduced-motion: reduce)").matches)setPlaying(true);
+ }catch(err){console.error(err);const l=$("loading");if(l)l.textContent="Could not load the simulation data ("+err.message+").";else{const m=document.createElement("p");m.className="note";m.textContent="Display error: "+err.message;document.querySelector(".stage").before(m)}}}
+readColors();load();
+}
+</script>
+</body>
+</html>
