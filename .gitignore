@@ -22,3 +22,6 @@ imgui.ini
 .env.*
 !.env.example
 .DS_Store
+
+# stale/partial actuated results (re-run after the end-force fix, see tether_x500/HANDOFF_actuated.md)
+tether_x500/results_actuated/

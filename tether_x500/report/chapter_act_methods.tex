@@ -1,0 +1,257 @@
+% Chapter 2, part 1: model changes, controller and discrete step
+\chapter{Actuated Drone on a Moving Base}
+\label{ch:act}
+
+\section{Scope and what was added}
+\label{sec:act-scope}
+Chapter~1 left the drone unactuated and the guide way fixed in space. This chapter removes both restrictions and studies a vehicle-mounted tether: a ground vehicle drives over rough terrain carrying the guide way, while the X500 flies a reference path under a standard PX4-style flight controller. The tether has a fixed deployed length of $10\,$m (reel locked). The paths are chosen so that the distance between the guide way and the drone repeatedly crosses $10\,$m. The tether is then alternately slack and taut, and the question is how large the loads become at its two ends, at the base and at the drone, with and without damping and drag.
+
+The cable model, the drone's inertia, the damping and drag models and the integrator are those of Chapter~1, unchanged. Four things are new:
+\begin{enumerate}
+\item The guide-way node $q_0$ follows a prescribed base trajectory. The base position $p_b(t)$ and velocity $v_b(t)=\dot p_b(t)$ are given functions of time (Sec.~\ref{sec:act-base}).
+\item The force that the cable exerts on the base is recovered from the discrete equation of the constrained node, as a constraint impulse (Sec.~\ref{sec:act-reaction}).
+\item The four rotor thrusts, with first-order motor lag, act on the drone as a force and a torque. They enter the discrete Lagrange--d'Alembert principle in the same way as the drag of Chapter~1 (Sec.~\ref{sec:act-rotors}).
+\item A cascaded position--velocity--attitude--rate controller with control allocation, following the PX4 multicopter stack and its default gains, computes the rotor commands (Sec.~\ref{sec:act-ctrl}). It uses the drone's own mass and has no information about the tether.
+\end{enumerate}
+Four base paths (straight, serpentine, circle, figure eight) were each run twice, with damping and drag and with neither, for $20\,$s. In addition, each drone reference was flown once without a tether, with the same controller, as a baseline for tracking. Table~\ref{tab:act-terms} lists the new terms and their sources.
+
+\begin{table}[t]
+\centering\small\singlespacing
+\caption{Terms added in this chapter, where they enter, and their sources.}
+\label{tab:act-terms}
+\begin{tabular}{@{}p{0.29\linewidth}p{0.29\linewidth}p{0.34\linewidth}@{}}
+\toprule
+Term & Enters as & Source\\
+\midrule
+Moving guide way $q_0=p_b(t)$ & rheonomic constraint; time-dependent $L_d$ & discrete mechanics with time-dependent constraints~\cite{marsden2001}\\
+Force on the base & constraint impulse from the $q_0$ equation & this work, Eq.~\eqref{eq:act-impulse}\\
+Rotor thrust and torque & midpoint force field, Eq.~\eqref{eq:virtualwork} & X500 rotor data~\cite{px4models}\\
+Motor lag & first-order, per rotor & X500 time constants~\cite{px4models}\\
+Position and velocity control & cascaded P and PID, 100\,Hz & PX4 \texttt{mc\_pos\_control}~\cite{px4src,px4docs}\\
+Attitude control & quaternion P, 250\,Hz & PX4 \texttt{mc\_att\_control}~\cite{px4src,brescianini2013}\\
+Rate control & PID, 1\,kHz & PX4 \texttt{mc\_rate\_control}~\cite{px4src}\\
+Control allocation & normalized pseudo-inverse, sequential desaturation & PX4 \texttt{control\_allocator}~\cite{px4src}\\
+Initial cable shape & static catenary & \cite{irvine1981}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Moving base}
+\label{sec:act-base}
+\subsection{Prescribed motion of the guide way}
+The base is a ground vehicle. Its motion is prescribed and is not affected by the tether: it behaves as an infinitely heavy, perfectly controlled carrier. Its horizontal path is a function $(x_b,y_b)(\sigma)$ of a path parameter $\sigma$, and the guide way rides at height $h_g=0.6\,$m above the terrain $z_t(x,y)$. In the world frame of Chapter~1 ($e_3$ pointing down),
+\begin{equation}
+p_b(t)=\Bigl(x_b(\sigma(t)),\ y_b(\sigma(t)),\ -h_g-z_t\bigl(x_b(\sigma(t)),y_b(\sigma(t))\bigr)\Bigr),\qquad v_b(t)=\dot p_b(t).
+\label{eq:act-pb}
+\end{equation}
+The terrain is a sum of three plane waves,
+\begin{equation}
+z_t(x,y)=\sum_{j=1}^{3}A_j\sin\Bigl(\frac{2\pi}{\lambda_j}(x\cos\theta_j+y\sin\theta_j)+\phi_j\Bigr),
+\label{eq:act-terrain}
+\end{equation}
+with amplitudes $A_j=(7,4,2.5)\,$cm, wavelengths $\lambda_j=(3.1,1.9,1.3)\,$m, directions $\theta_j=(20^\circ,75^\circ,-40^\circ)$ and phases $\phi_j=(0.3,1.1,2.0)$. Its height therefore varies by up to $\pm13.5\,$cm, over wavelengths that a vehicle at $2$--$3.5\,$m/s crosses at $1$--$3\,$Hz. The base path and the drone reference (Sec.~\ref{sec:act-cases}) share the parameter
+\begin{equation}
+\sigma(t)=\begin{cases}0, & t<t_h,\\ T_r\bigl(\tfrac52u^4-3u^5+u^6\bigr),\ u=\frac{t-t_h}{T_r}, & t_h\le t<t_h+T_r,\\ \tfrac12T_r+(t-t_h-T_r), & t\ge t_h+T_r,\end{cases}
+\label{eq:act-sigma}
+\end{equation}
+with hold time $t_h=1\,$s and ramp time $T_r=3\,$s. Its rate $\dot\sigma=10u^3-15u^4+6u^5$ rises smoothly from $0$ to $1$ with zero first and second derivatives at both ends, so the vehicle starts from rest without a jerk. After $t=4\,$s, $\sigma$ is the time at full speed. Both $p_b$ and $v_b$ are evaluated exactly (the velocity by automatic differentiation of Eq.~\eqref{eq:act-pb}). They are the two prescribed inputs of the base.
+
+\subsection{Constrained discrete Lagrangian}
+In Chapter~1 the guide-way node was fixed, $q_0=0$. Now it is constrained to the base, $q_0=p_b(t)$, a time-dependent (rheonomic) holonomic constraint. In the continuous Lagrangian, Eq.~\eqref{eq:lagrangian}, the node's velocity is the prescribed $\dot q_0=v_b(t)$. The cable kinetic energy $T_c$ then contains terms linear in $v_b$, and the Lagrangian depends explicitly on time. The reel is locked ($\Delta s_k=0$, $s_p=90\,$m), so the reel terms $T_r$ and $V_r$ are constant and play no role. The drum is part of the base.
+
+In discrete time the constraint is imposed at every time node:
+\begin{equation}
+q_{0,k}=p_b(t_k),\qquad \Delta q_{0,k}=p_b(t_{k+1})-p_b(t_k),\qquad t_k=kh .
+\label{eq:act-q0}
+\end{equation}
+The discrete Lagrangian of Eq.~\eqref{eq:Ld} is unchanged in form, but through $q_{0,k}$ and $\Delta q_{0,k}$ it now depends on the step index, $L_d^k(g_k,f_k)$. Its discrete velocity $\Delta q_{0,k}/h$ is the secant of the base path over the step, which differs from $v_b(t_{k+\frac12})$ by $O(h^2)$. The admissible variations satisfy $\delta q_{0,k}=0$. The discrete Lagrange--d'Alembert principle, Eq.~\eqref{eq:dLdA}, then gives Eqs.~\eqref{eq:delx}--\eqref{eq:delR} for every coordinate except $q_0$, exactly as before. The unknowns of a step are those of the locked reel in Chapter~1,
+\begin{equation}
+X=(\Delta d_0;\ \Delta q_1,\dots,\Delta q_N;\ \Delta d_1,\dots,\Delta d_N;\ c_k)\in\mathbb R^{126}\qquad(N=20),
+\label{eq:act-unknowns}
+\end{equation}
+with $\Delta q_0$ now prescribed by Eq.~\eqref{eq:act-q0} instead of zero. The tangent $d_0$ at the guide way remains free: the guide way is a pin, not a clamp.
+
+\subsection{Force on the base}
+\label{sec:act-reaction}
+The constraint is enforced by an impulse $\Lambda_k$ that the base applies to node $q_0$ at time $t_k$. Adding its virtual work $\Lambda_k\cdot\delta q_{0,k}$ to Eq.~\eqref{eq:dLdA} and now allowing $\delta q_{0,k}\ne0$ gives the $q_0$ component of Eq.~\eqref{eq:delx} with one extra term:
+\begin{equation}
+0=p_{q_0,k}+A_{q_0}-B_{q_0}+F^-_{q_0,k}+\Lambda_k,\qquad p_{q_0,k+1}=B_{q_0}+F^+_{q_0,k}.
+\label{eq:act-impulse}
+\end{equation}
+The momentum $p_{q_0}$ is updated like every other momentum. Once the step has been solved for $X$, the left-hand equation gives $\Lambda_k$ explicitly: it is minus the residual of the $q_0$ equation, which the code evaluates with the same function as the other residuals. The force that the cable exerts on the base is the reaction,
+\begin{equation}
+f_{\rm base,k}=-\frac{\Lambda_k}{h}=\frac1h\Bigl(p_{q_0,k}+A_{q_0}-B_{q_0}+F^-_{q_0,k}\Bigr).
+\label{eq:act-fbase}
+\end{equation}
+Its continuous limit is $f_{\rm base}=-\bigl[\partial\mathcal L/\partial q_0-\tfrac{d}{dt}\partial\mathcal L/\partial\dot q_0+Q_{q_0}\bigr]$. This is the axial (and bending) force that the first element transmits to the guide way, plus the share of the first element's weight and inertia that the Hermite shape functions assign to node $0$. The difference matters only when the cable is slack. Then the end force is small and the base mainly carries the weight and inertia of the cable near the guide way.
+
+\paragraph{Axial force at the two ends.} The axial force near each end is taken at the outermost Gauss point of the end element, $\zeta_1=0.047$ and $\zeta_5=0.953$, which is $2.3\,$cm from the guide way and from the attachment point:
+\begin{equation}
+N_{\rm base}=N_{\rm tot}\big|_{a=0,\ \zeta=\zeta_1},\qquad N_{\rm drone}=N_{\rm tot}\big|_{a=N-1,\ \zeta=\zeta_5},
+\label{eq:act-endforces}
+\end{equation}
+with the strain averaged over the step and, in damped runs, the strain rate taken over the step at the fixed material point (Eq.~\eqref{eq:midfields}). These are the same quadrature values from which the axial forces in the discrete equations are built. $N_{\rm drone}$ is the tension that pulls on the drone's attachment point. A first version of the code used the strain of the nodal tangent instead, $\|d_0\|-1$ and $\|d_N\|-1$. That is not reliable. The nodal tangent enters the energy only through the element's interior, so when an end element crumples (slack cable pushed by the base, with strains down to $-0.8$ inside the element), $\|d_0\|$ can drift far from $1$ without any force. In one run it reached $1.145$, which would have been read as a $14.5\,$kN tension while the largest Gauss-point tension anywhere in the cable was $1.1\,$kN. All runs reported here were repeated with Eq.~\eqref{eq:act-endforces}. For the same reason, the tension plotted along the cable (heat maps and snapshots) uses interior sample points only.
+
+\subsection{Work done by the base}
+Because the base is driven, the energy of the system is not conserved even without damping. Over one step the base does work $\Lambda_k\cdot v_b(t_k)$ on the cable, so the code accumulates
+\begin{equation}
+W_{{\rm base},k}=\sum_{j<k}\Lambda_j\cdot v_b(t_j),
+\label{eq:act-wbase}
+\end{equation}
+and the energy balance of Sec.~\ref{sec:work} becomes $E_k-E_0=W_{\rm nc,k}+W_{{\rm act},k}+W_{{\rm base},k}$. Here $W_{\rm act}$ is the work of the rotors (Sec.~\ref{sec:act-rotors}), and $E$ is evaluated with $\dot q_0=v_b$ in the kinetic energy. Equation~\eqref{eq:act-wbase} pairs an impulse centred on $t_k$ with the velocity at $t_k$; the base trajectory is smooth, so the pairing error is of second order in $h$ for each step.
+
+\subsection{Initial state}
+All runs start with the base and the drone at rest at the start of their paths, $p_b(0)$ and $x_r(0)$, with the drone level ($R_0=I_3$, hovering) and every rotor at the hover thrust of the drone alone. A straight unstretched initial cable, as used in Chapter~1, would drop and snap. Here the base--drone distance at $t=0$ is $8.7$--$9.6\,$m, so the cable starts in the static catenary of an inextensible cable of length $L_d=10\,$m through the guide way and the attachment point~\cite{irvine1981}. In the vertical plane through both ends, with horizontal coordinate $x$ from the guide way and height $y$,
+\begin{equation}
+y(x)=a\cosh\frac{x-x_0}{a}-a\cosh\frac{x_0}{a},\qquad
+2a\sinh\frac{D_h}{2a}=\sqrt{L_d^2-H^2},\qquad x_0=\frac{D_h}{2}-a\,\mathrm{artanh}\frac{H}{L_d},
+\label{eq:act-catenary}
+\end{equation}
+where $D_h$ is the horizontal span and $H$ the rise from guide way to drone. The parameter $a$ is found by bisection. The arc length from the guide way is $s(x)=a[\sinh((x-x_0)/a)-\sinh(-x_0/a)]$. The nodes are placed at $s=a\ell$, $a=0,\dots,N$, and $d_a$ is the unit tangent there. The catenary tension is a few newtons, a strain of order $10^{-5}$, which is neglected: the initial cable is unstretched. The catenary parameter ranges from $a=2.0\,$m (straight path) to $a=3.3\,$m (serpentine), and in all cases the lowest point of the initial cable is at least $0.37\,$m above the terrain datum $z=0$.
+
+\section{Rotor forces}
+\label{sec:act-rotors}
+\subsection{Rotor model}
+The X500 has four rotors at $r_i=(\pm a_r,\pm a_r)$ in the body $x$--$y$ plane, $a_r=0.174\,$m~\cite{px4models}. In PX4 numbering, rotor 1 is front right, 2 rear left, 3 front left and 4 rear right; rotors 1 and 2 spin counter-clockwise seen from above ($s_i=+1$), and 3 and 4 clockwise ($s_i=-1$). Rotor $i$ produces a thrust $T_i\ge0$ along $-z_b$ and a reaction torque $s_ik_mT_i$ about $z_b$. The data come from the X500 simulation model~\cite{px4models}: motor constant $8.549\times10^{-6}\,$N\,s$^2$ and maximum speed $1000\,$rad/s, which give $T_{\max}=8.549\,$N per rotor; moment constant $k_m=0.016\,$m; and time constants $\tau_{\rm up}=12.5\,$ms and $\tau_{\rm dn}=25\,$ms. The thrust is taken to be linear in the normalized command $u_i\in[0,1]$, as if the PX4 thrust-curve parameter were tuned exactly. The motor lag is applied to the thrust:
+\begin{equation}
+T_{i,k+1}=T_{i,k}+\bigl(1-e^{-h/\tau}\bigr)\bigl(T_{\max}u_i-T_{i,k}\bigr),\qquad
+\tau=\begin{cases}\tau_{\rm up}, & T_{\max}u_i>T_{i,k},\\ \tau_{\rm dn}, & \text{otherwise}.\end{cases}
+\label{eq:act-motor}
+\end{equation}
+This is the exact solution of $\dot T_i=(T_{\max}u_i-T_i)/\tau$ over one step with $u_i$ held. The total thrust and the torque about the centre of mass are
+\begin{equation}
+T_\Sigma=\sum_iT_i,\qquad
+\tau_T=\sum_i\begin{pmatrix}-y_iT_i\\ x_iT_i\\ s_ik_mT_i\end{pmatrix}\quad\text{(body frame)},
+\label{eq:act-wrench}
+\end{equation}
+where the first two components are the moments $r_i\times(-T_ie_3)$. The rotor plane lies $6\,$cm above the base link, but all thrusts are parallel to $z_b$, so this offset produces no moment. Rotor gyroscopic and aerodynamic effects (blade flapping, induced drag, ground effect) are not modelled. The rotor inertia is part of the rigid body of Chapter~1.
+
+\subsection{In the discrete equations}
+Over step $k$ the rotor thrusts are held at $T_{i,k}$. The thrust force acts at the centre of mass along the body $z$ axis at the step midpoint,
+\begin{equation}
+F_T=-T_\Sigma\,R_{k+\frac12}e_3,\qquad R_{k+\frac12}=R_k\,\mathrm{cay}(c_k/2),
+\label{eq:act-FT}
+\end{equation}
+which is the same midpoint attitude used for the airframe drag. $F_T$ and $\tau_T$ are added to the airframe fields of Eq.~\eqref{eq:virtualwork}:
+\begin{equation}
+\mathcal W(g)\ \mathrel{+}=\ F_T\cdot\bigl(q_N+R(I_3+\hatmap{\eta})\rho_c\bigr)+\tau_T\cdot\eta .
+\label{eq:act-vw}
+\end{equation}
+They are mapped to $F^\mp_k$ by Eq.~\eqref{eq:Fpm}. The thrust thus produces the force $F_T$ on $q_N$ and the moment $\rho_c\times R^TF_T$ about the attachment point, and $\tau_T$ acts directly on the attitude. The rotor power is $P_{\rm act}=F_T\cdot\dot x_c+\tau_T\cdot\Omega$, with the same midpoint quantities as $P_{\rm bd}$ in Eq.~\eqref{eq:work}, and its integral is $W_{\rm act}$. Because the force field depends on $c_k$ through $R_{k+\frac12}$, the Newton Jacobian contains its derivative, as it does for the drag.
+
+\section{Flight controller}
+\label{sec:act-ctrl}
+\subsection{Structure}
+The controller reproduces the structure of the PX4 multicopter flight stack~\cite{px4docs,px4src} (v1.14), shown in Fig.~\ref{fig:act-control}. A position loop and a velocity loop (\texttt{mc\_pos\_control}) produce a thrust vector, which is converted into an attitude setpoint and a collective thrust. An attitude loop (\texttt{mc\_att\_control}) produces a body-rate setpoint. A rate loop (\texttt{mc\_rate\_control}) produces a normalized torque, and the control allocator (\texttt{control\_allocator}) turns torque and thrust into four motor commands. The default PX4 gains are used (Table~\ref{tab:act-gains}), and the hover thrust is set to that of the drone alone. Nothing in the controller refers to the tether: it does not know the cable's weight, does not measure tension, and has no feed-forward of cable forces. The cable's pull is a disturbance that only the integrators of the velocity and rate loops can absorb.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_act_control.pdf}
+\caption{Control loop. The reference provides position, velocity and acceleration. Each loop runs at the PX4 rate given, with its output held between updates. The state fed back is the drone's true state, as from an ideal estimator.}
+\label{fig:act-control}
+\end{figure}
+
+\paragraph{Measurements and timing.} The integrator step is $h=0.1\,$ms. At step $k$, the controller receives the centre-of-mass position $x_{c,k}=q_{N,k}+R_k\rho_c$, the velocity $(x_{c,k}-x_{c,k-1})/h$, the attitude $R_k$, and the body rate $\Omega=2c_{k-1}/h$ of the previous step (Sec.~\ref{sec:lgvi}). There is no sensor noise and no estimator delay beyond this one step. The position and velocity loops run every $100$ steps ($100\,$Hz), the attitude loop every 40 steps ($250\,$Hz) and the rate loop every 10 steps ($1\,$kHz). Each output is held constant until the next update, and the motor lag, Eq.~\eqref{eq:act-motor}, is advanced at every step.
+
+\subsection{Position and velocity}
+With reference position $x_r$, velocity $v_r=\dot x_r$ and acceleration $a_r=\ddot x_r$ (computed exactly by automatic differentiation),
+\begin{equation}
+v_{sp}=K_x\odot(x_r-x_c)+v_r,
+\label{eq:act-vsp}
+\end{equation}
+limited to $12\,$m/s horizontally, $3\,$m/s up and $1.5\,$m/s down. The velocity PID gives the acceleration setpoint
+\begin{equation}
+a_{sp}=K_{vP}\odot(v_{sp}-v)+i_v-K_{vD}\odot\dot v_f+a_r,
+\label{eq:act-asp}
+\end{equation}
+where $\dot v_f$ is the velocity derivative low-pass filtered at $5\,$Hz and $i_v$ the integral. Next, the acceleration is turned into a thrust vector. In the NED frame, the body $z$ axis that produces the horizontal acceleration is
+\begin{equation}
+b_z=\frac{(-a_{sp,1},\,-a_{sp,2},\,g)}{\|(-a_{sp,1},\,-a_{sp,2},\,g)\|},
+\label{eq:act-bz}
+\end{equation}
+tilted back toward $e_3$ if it is more than $45^\circ$ from it. The collective thrust, normalized so that $1$ is all motors at full thrust, uses the hover thrust $\tau_h=Mg/(4T_{\max})=0.592$ of the drone alone:
+\begin{equation}
+\theta_c=\frac{a_{sp,3}\,\tau_h/g-\tau_h}{b_{z,3}},\qquad \theta_c\leftarrow\min(\theta_c,-\theta_{\min}),\qquad \tau_{sp}=\theta_c\,b_z .
+\label{eq:act-thrust}
+\end{equation}
+The thrust vector $\tau_{sp}$ points up ($\theta_c<0$). Saturation gives priority to the vertical: $\tau_{sp,3}$ is limited to $-1$, and the horizontal part is scaled down to at most $\sqrt{1-\tau_{sp,3}^2}$. The integral is updated with anti-windup. Horizontally, PX4 uses tracking anti-reset windup: if the acceleration actually produced, $\tau_{sp,12}\,g/\tau_h$, is smaller than requested, the velocity error fed to the integrator is reduced by $(2/K_{vP})(a_{sp,12}-\tau_{sp,12}g/\tau_h)$. Vertically, the integration stops when the thrust is at a limit and the error would push it further:
+\begin{equation}
+i_v\leftarrow i_v+K_{vI}\odot\tilde e_v\,\Delta t_{\rm pos},\qquad |i_{v,3}|\le g .
+\label{eq:act-iv}
+\end{equation}
+Finally, the attitude setpoint is built from the thrust direction and the yaw setpoint, $\psi_d=0$ (north): $z_d=-\tau_{sp}/\|\tau_{sp}\|$, $x_d=(y_c\times z_d)/\|y_c\times z_d\|$ with $y_c=(-\sin\psi_d,\cos\psi_d,0)$, $y_d=z_d\times x_d$, $R_{sp}=[x_d\ y_d\ z_d]$, and the collective thrust command is $\|\tau_{sp}\|$.
+
+\subsection{Attitude}
+The PX4 attitude controller is a quaternion P controller that gives priority to the thrust direction over yaw~\cite{brescianini2013}. Let $q$ and $q_d$ be the unit quaternions of $R$ and $R_{sp}$ (Hamilton convention, body to world), and let $q(u\to w)$ be the shortest rotation taking unit vector $u$ to $w$. With $e_z=Re_3$ and $e_{z,d}=R_{sp}e_3$,
+\begin{equation}
+q_{\rm red}=q(e_z\to e_{z,d})\otimes q,\qquad
+q_{\rm mix}=q_{\rm red}^{-1}\otimes q_d,\qquad
+q_d'=q_{\rm red}\otimes\bigl(\cos(w_\psi\arccos q_{{\rm mix},0}),\,0,\,0,\,\sin(w_\psi\arcsin q_{{\rm mix},3})\bigr).
+\label{eq:act-qred}
+\end{equation}
+Here $q_{\rm red}$ is the attitude that tilts the thrust axis onto its setpoint by the shortest path and keeps the current yaw, and $q_{\rm mix}$ is the remaining rotation, a pure yaw about $z$. The yaw weight $w_\psi=0.4$ takes only part of that yaw. The error quaternion and the rate setpoint are
+\begin{equation}
+q_e=q^{-1}\otimes q_d',\qquad \Omega_{sp}=2\,\mathrm{sgn}(q_{e,0})\,(q_{e,1},q_{e,2},q_{e,3})\odot K_{\rm att},
+\label{eq:act-ratesp}
+\end{equation}
+limited to $220^\circ$/s in roll and pitch and $200^\circ$/s in yaw. For small errors $2q_{e,1:3}$ is the rotation vector of the error, so this is a proportional law on the attitude error.
+
+\subsection{Body rates}
+The rate loop is a PID on the body rate, with the derivative taken on the measurement (the angular acceleration $\dot\Omega_f$, low-pass filtered at $30\,$Hz):
+\begin{equation}
+\tau_{n}=K_{\Omega P}\odot e_\Omega+i_\Omega-K_{\Omega D}\odot\dot\Omega_f,\qquad e_\Omega=\Omega_{sp}-\Omega,
+\label{eq:act-rate}
+\end{equation}
+clipped to $[-1,1]$ per axis. The integral is updated with a gain that fades for large errors, $i_\Omega\leftarrow i_\Omega+\max\bigl(0,1-(e_\Omega/400^\circ{\rm/s})^2\bigr)K_{\Omega I}\odot e_\Omega\,\Delta t_{\rm rate}$, and limited to $\pm0.3$. The output $\tau_n$ is a normalized torque. Its physical size is fixed by the allocation.
+
+\subsection{Control allocation}
+PX4 builds the effectiveness matrix of the normalized motor commands $u\in[0,1]^4$ from the rotor geometry. Each row gives one control axis (roll, pitch, yaw, thrust$_z$), with the rotor's thrust coefficient set to $1$:
+\begin{equation}
+B=\begin{pmatrix}-y_1&\cdots&-y_4\\ x_1&\cdots&x_4\\ s_1k_m&\cdots&s_4k_m\\ -1&\cdots&-1\end{pmatrix},\qquad
+\mathcal M=\mathrm{pinv}(B)\,\mathrm{diag}(n_1,n_2,n_3,n_4)^{-1}.
+\label{eq:act-alloc}
+\end{equation}
+The columns of the pseudo-inverse are normalized. Roll and pitch are divided by $n_{1,2}=(\|\mathcal M_{:,j}\|^2/2)^{1/2}$ and yaw by $n_3=(\|\mathcal M_{:,3}\|^2/4)^{1/2}$, and the thrust column is scaled so that a collective command of $1$ sets all four motors to $1$. For the X500 this gives motor commands $u=\pm0.707\,\tau_{n,1}\pm0.707\,\tau_{n,2}\pm\tau_{n,3}+\|\tau_{sp}\|$. One unit of normalized roll or pitch torque is therefore $4\times0.707\,a_rT_{\max}=4.21\,$N\,m, one unit of yaw torque is $4k_mT_{\max}=0.547\,$N\,m, and one unit of thrust is $4T_{\max}=34.2\,$N. The thrust-to-weight ratio of the drone alone is $1.69$.
+
+When a motor would leave $[0,1]$, PX4's sequential desaturation (with ``airmode'' off) is applied. Roll, pitch and thrust are mixed first; the thrust is lowered if a motor exceeds $1$ (it is never raised); then the roll and pitch commands are scaled down if needed; and only then is yaw added. Yaw is reduced first if it saturates a motor, with $15\,\%$ headroom above $1$, and the thrust is lowered once more. Each step shifts the commands along one column of $\mathcal M$ by the smallest amount that brings the most saturated motor back into range, applied once in full and once at half weight, as in PX4. The final commands are clipped to $[0,1]$. Whether any motor needed desaturation is recorded for every rate-loop update.
+
+\begin{table}[t]
+\centering\small\singlespacing
+\caption{Controller parameters (PX4 v1.14 defaults, except the hover thrust, which is set to the drone alone).}
+\label{tab:act-gains}
+\begin{tabular}{@{}llll@{}}
+\toprule
+Loop & PX4 parameter & Symbol & Value (x, y, z)\\
+\midrule
+position & \texttt{MPC\_XY\_P}, \texttt{MPC\_Z\_P} & $K_x$ & $(0.95,0.95,1.0)\,$s$^{-1}$\\
+velocity & \texttt{MPC\_*\_VEL\_P\_ACC} & $K_{vP}$ & $(1.8,1.8,4.0)\,$s$^{-1}$\\
+ & \texttt{MPC\_*\_VEL\_I\_ACC} & $K_{vI}$ & $(0.4,0.4,2.0)\,$s$^{-2}$\\
+ & \texttt{MPC\_*\_VEL\_D\_ACC} & $K_{vD}$ & $(0.2,0.2,0)$\\
+ & \texttt{MPC\_TILTMAX\_AIR}, \texttt{MPC\_THR\_MIN} & & $45^\circ$, $\theta_{\min}=0.12$\\
+ & \texttt{MPC\_THR\_HOVER} & $\tau_h$ & $0.592$ (drone alone)\\
+attitude & \texttt{MC\_ROLL\_P}, \texttt{MC\_PITCH\_P}, \texttt{MC\_YAW\_P} & $K_{\rm att}$ & $(6.5,6.5,2.8)\,$s$^{-1}$\\
+ & \texttt{MC\_YAW\_WEIGHT} & $w_\psi$ & $0.4$\\
+rate & \texttt{MC\_*RATE\_P} & $K_{\Omega P}$ & $(0.15,0.15,0.2)$\\
+ & \texttt{MC\_*RATE\_I} & $K_{\Omega I}$ & $(0.2,0.2,0.1)$\\
+ & \texttt{MC\_*RATE\_D} & $K_{\Omega D}$ & $(0.003,0.003,0)$\\
+ & \texttt{MC\_*R\_INT\_LIM} & & $0.3$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{What was simplified.} The PX4 trajectory generator (jerk-limited setpoints), the hover-thrust estimator, the horizontal thrust margin, the yaw-rate feed-forward and the saturation flags that freeze the rate integrators are not reproduced. The estimator is ideal. The reference is a smooth analytic path with exact velocity and acceleration, so there is no setpoint smoothing to reproduce.
+
+\paragraph{Free-flight check.} Before coupling the controller to the cable, it was tested on the rigid drone alone, integrated with a semi-implicit Lie-group Euler scheme at the same step ($\texttt{freeflight.py}$). A $(2,-1,-1)\,$m step in position settled with about $13\,\%$ horizontal overshoot, a peak tilt of $17^\circ$ and a final error below $1\,$cm. A $3\,$m-radius circle at $2.4\,$m/s was tracked with an RMS error of $0.27\,$m after the start-up transient. The same tether-free simulation is run for every reference in Sec.~\ref{sec:act-cases} and is shown as ``no tether'' in the result figures.
+
+\section{One time step}
+\label{sec:act-step}
+Each integrator step performs, in order:
+\begin{enumerate}
+\item read the state at $t_k$ and run whichever controller loops are due (Sec.~\ref{sec:act-ctrl});
+\item advance the motor thrusts by Eq.~\eqref{eq:act-motor} and form $T_\Sigma$, $\tau_T$ by Eq.~\eqref{eq:act-wrench};
+\item set $\Delta q_{0,k}$ from the base path, Eq.~\eqref{eq:act-q0};
+\item solve the 126 equations of Eqs.~\eqref{eq:delx}--\eqref{eq:delR} for $X$ by the Newton method of Sec.~\ref{sec:newton}, with damping, drag, the discrete gradient and the rotor forces in $F^\mp_k$;
+\item evaluate the $q_0$ residual for the base force, Eq.~\eqref{eq:act-fbase}, and the end forces $N_0$, $N_N$;
+\item update the momenta, the accumulated work of every mechanism including $W_{\rm act}$ and $W_{\rm base}$, and the peaks of the current $10\,$ms interval; set $q_{0,k+1}=p_b(t_{k+1})$ exactly.
+\end{enumerate}
+The whole step, controller included, is one JAX function inside \texttt{lax.scan}, so the controller runs in the same compiled loop as the integrator. The undamped runs set $N_d=0$ and the air density to zero, so the only non-conservative forces in them are the rotors and the base.
